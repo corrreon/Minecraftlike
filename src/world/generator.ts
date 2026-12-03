@@ -15,7 +15,7 @@
 
 import { CHUNK_X, CHUNK_Z, WORLD_HEIGHT, SEA_LEVEL, voxelIndex } from '../core/constants';
 import { B, blockId } from './blocks';
-import { ADMIN_BELT_X, BASES, BASE_HALF, BELT_X, BELT_Z0, BELT_Z1, GROUND, entrance, lockPos, pedestals, totemPos, zoneAt } from '../eggs/layout';
+import { ADMIN_BELT_X, BASES, BASE_HALF, BELT_X, BELT_Z0, BELT_Z1, GROUND, entrance, pedestals, totemPos, zoneAt } from '../eggs/layout';
 import { Biome, biomeDef, pickBiome, type TreeKind } from './biomes';
 import { Simplex, fbm2, fbm3, ridged2, mulberry32, hash3, clamp, spline, lerp } from './noise';
 import { emitStructures, villagesNear, type Anchor, type LootKind, type StructCtx, type StructRealm } from './structures';
@@ -405,8 +405,7 @@ export class TerrainGenerator {
       }
     }
 
-    // Bases : plate-forme, muret percé d'une entrée côté tapis, socles,
-    // totem et verrou.
+    // Enclos : plate-forme, muret percé d'une entrée côté tapis, socles et totem.
     for (const b of BASES) {
       const door = entrance(b);
       for (let x = b.cx - BASE_HALF; x <= b.cx + BASE_HALF; x++) {
@@ -427,8 +426,6 @@ export class TerrainGenerator {
       for (const [px, pz] of pedestals(b)) put(px, GROUND + 1, pz, K.pedestal);
       const [tx, tz] = totemPos(b);
       put(tx, GROUND + 1, tz, K.totem);
-      const [kx, kz] = lockPos(b);
-      put(kx, GROUND + 1, kz, K.lock);
     }
     return { blocks, biomes, heightmap, overflow: new Int32Array(0) };
   }

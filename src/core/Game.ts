@@ -69,7 +69,7 @@ import { Hud, type TouchHandlers } from '../ui/Hud';
 import { Screens, type FurnaceState, type MultiInfo } from '../ui/Screens';
 import { buildIcons } from '../ui/icons';
 import { mulberry32 } from '../world/noise';
-import { EggGame, eggZone, fmt } from '../eggs/EggGame';
+import { EggGame, eggName, fmt } from '../eggs/EggGame';
 import { MULTI_URL, NetSession, inviteLink, newRoomCode, parseRoomCode, type Edit, type HelloOptions, type Slot, type Snap, type Welcome } from '../net/Multiplayer';
 
 /** Avatar d'un autre joueur de la partie. */
@@ -3363,15 +3363,11 @@ export class Game {
       get online() { return game.netActive; },
       isSpawner: () => !this.netActive || ![...this.remotes.entries()].some(([id, r]) => r.seen && r.dimension === 'overworld' && id < this.myNetId),
       playerPresent: (id) => (this.netActive ? id === this.myNetId || this.remotes.has(id) : id === 1),
-      playerName: (id) => this.remotes.get(id)?.name ?? 'Quelqu’un',
       addMob: (kind, x, y, z) => this.addMob(kind, x, y, z),
       claim: (m, action) => { if (!this.pendingClaim || this.pendingClaim.uid !== m.uid) this.claimMob(m, action); },
-      setBlock: (x, y, z, id) => this.setBlock(x, y, z, id),
-      getBlock: (x, y, z) => this.world.getBlock(x, y, z),
-      blockId: (key) => BLOCK_BY_KEY.get(key)?.id ?? 0,
       toast: (text, kind, ms) => this.hud.toast(text, kind ?? 'info', ms ?? 3200),
       sound: (kind) => { if (kind === 'coin') this.audio.craft(); else if (kind === 'alarm') this.audio.horn(); else this.audio.click(); },
-      sendBase: (i, op, until) => this.net?.base(i, op, until ?? 0),
+      sendBase: (i, op) => this.net?.base(i, op),
       sendAdmin: (until) => this.net?.admin(until),
     };
   }
@@ -3387,9 +3383,8 @@ export class Game {
     // L'œuf qu'on vise : son nom, son prix ou son revenu.
     const aimed = this.pickMob(this.player.eyePosition.clone(), this.player.forward.clone().normalize(), 10);
     if (aimed?.def.egg !== undefined) {
-      const z = eggZone(aimed);
       const what = aimed.eggState === 0 ? `prix ${fmt(e.price(aimed))}` : aimed.eggState === 2 ? `+${fmt(e.incomeOf(aimed))}/s` : 'emporté';
-      text += `\n🥚 Œuf ${z.name}${aimed.giant ? ' GÉANT' : ''} · ${what}`;
+      text += `\n🥚 ${eggName(aimed)} · ${what}`;
     }
     this.hud.setEggs(this.dimension === 'overworld' ? text : null, e.adminActive);
   }
@@ -3416,7 +3411,8 @@ export class Game {
   private updatePowers(dt: number): void {
     if (this.powerCooldown > 0) this.powerCooldown -= dt;
     const a = this.inventory.armor;
-    const full = ['helmet', 'chestplate', 'leggings', 'boots'].every((k, i) => a.get(i)?.item.key === `rainbow_${k}`);
+    // L'armure ultime appartient aux mondes Minecraft, pas au mode « Vole un œuf ».
+    const full = this.worldType !== 'eggs' && ['helmet', 'chestplate', 'leggings', 'boots'].every((k, i) => a.get(i)?.item.key === `rainbow_${k}`);
     if (full !== this.ultimate) {
       this.ultimate = full;
       if (full) this.hud.toast('🌈 Armure ultime ! Vol (double saut), super vitesse, super force, invincible. R : feu · G : glace · V : invisible.', 'info', 7000);

@@ -25,7 +25,7 @@ import type { World } from '../world/World';
 import { moveBox, type Box } from '../player/physics';
 import { mulberry32 } from '../world/noise';
 import type { Snap } from '../net/Multiplayer';
-import { RAINBOW_EGG, ZONES } from '../eggs/layout';
+import { RARITIES, ZONES, eggIndex, eggKind } from '../eggs/layout';
 
 export type MobKind =
   | 'pig' | 'cow' | 'sheep' | 'chicken' | 'horse'
@@ -807,25 +807,23 @@ export const MOBS: Record<MobKind, MobDef> = {
 };
 
 // Œufs du mode « Vole un œuf » : une coquille ovoïde en quatre étages, mouchetée.
-[...ZONES, RAINBOW_EGG].forEach((z, tier) => {
+ZONES.forEach((z, zi) => RARITIES.forEach((r, ri) => {
   const parts: MobPart[] = [
     { name: 'base', size: [0.5, 0.2, 0.5], offset: [0, 0.1, 0], color: z.shell },
     { name: 'ventre', size: [0.7, 0.4, 0.7], offset: [0, 0.4, 0], color: z.shell },
     { name: 'epaule', size: [0.6, 0.25, 0.6], offset: [0, 0.72, 0], color: z.shell },
     { name: 'sommet', size: [0.38, 0.14, 0.38], offset: [0, 0.91, 0], color: z.shell },
-    { name: 'tache1', size: [0.16, 0.14, 0.04], offset: [0.12, 0.5, -0.36], color: z.spots },
-    { name: 'tache2', size: [0.04, 0.12, 0.14], offset: [0.36, 0.36, 0.1], color: z.spots },
-    { name: 'tache3', size: [0.12, 0.1, 0.04], offset: [-0.15, 0.7, 0.31], color: z.spots },
-    { name: 'tache4', size: [0.04, 0.14, 0.12], offset: [-0.36, 0.45, -0.08], color: z.spots },
+    { name: 'tache1', size: [0.16, 0.14, 0.04], offset: [0.12, 0.5, -0.36], color: r.spots },
+    { name: 'tache2', size: [0.04, 0.12, 0.14], offset: [0.36, 0.36, 0.1], color: r.spots },
+    { name: 'tache3', size: [0.12, 0.1, 0.04], offset: [-0.15, 0.7, 0.31], color: r.spots },
+    { name: 'tache4', size: [0.04, 0.14, 0.12], offset: [-0.36, 0.45, -0.08], color: r.spots },
   ];
-  // L'œuf arc-en-ciel porte des bandes de toutes les couleurs.
-  if (z.key === 'rainbow') {
-    [0xe03030, 0xf08020, 0xf0d020, 0x40c040, 0x3080e0, 0x9040c0].forEach((c, i) => {
-      parts.push({ name: `bande${i}`, size: [0.72, 0.06, 0.72], offset: [0, 0.24 + i * 0.1, 0], color: c });
-    });
-  }
-  (MOBS as Record<string, MobDef>)[`egg_${z.key}`] = M(`Œuf ${z.name}`, false, 1000, 0, 0.7, 1.0, 0, 0, 0, [], parts, { egg: tier });
-});
+  // Plus l'œuf est rare, plus il porte de taches de sa couleur.
+  if (ri >= 3) parts.push({ name: 'ceinture', size: [0.72, 0.06, 0.72], offset: [0, 0.55, 0], color: r.spots });
+  if (ri >= 6) parts.push({ name: 'couronne', size: [0.42, 0.05, 0.42], offset: [0, 0.99, 0], color: r.spots });
+  const n = eggIndex(zi, ri);
+  (MOBS as Record<string, MobDef>)[eggKind(n)] = M(`Œuf ${r.name} ${z.name}`, false, 1000, 0, 0.7, 1.0, 0, 0, 0, [], parts, { egg: n });
+}));
 
 // --- Modèle de vol ---------------------------------------------------------
 // Volontairement « arcade » : on vole là où l'on regarde, et la seule chose à
@@ -1505,7 +1503,9 @@ export class Mob {
     const l = world.getLight(Math.floor(this.position.x), Math.floor(this.position.y + 1), Math.floor(this.position.z));
     voxelLightColor(l >> 4, l & 15, dayFactor, lightColor);
     (this.material.uniforms.uLight.value as Color).copy(lightColor);
-    this.material.uniforms.uFlash.value = this.def.egg === 9 ? 0.25 + Math.sin(this.age * 4) * 0.15 : 0;
+    // Les œufs légendaires et au-delà scintillent.
+    const glow = RARITIES[(this.def.egg ?? 0) % RARITIES.length].glow;
+    this.material.uniforms.uFlash.value = glow > 0 ? glow + Math.sin(this.age * 4) * 0.12 : 0;
   }
 
   /** Cap et assiette actuels (pour asseoir pilote et passagers). */

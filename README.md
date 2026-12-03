@@ -127,30 +127,30 @@ WebGL 2 est requis (tableau de textures, shaders GLSL 3).
 
 Un type de monde à choisir à la création, inspiré d'un jeu Roblox :
 - **Le tapis roulant** traverse neuf zones décorées — forêt, lac, désert,
-  jungle, neige, volcan, donjon océan, préhistorique, cosmique. Chaque zone fait
-  naître ses œufs, d'autant plus rares et chers qu'elle est loin du départ ;
+  jungle, neige, volcan, donjon océan, préhistorique, cosmique. Chaque zone a
+  **ses neuf œufs**, du plus courant au plus rare : commun, peu commun, rare,
+  épique, légendaire, mythique, secret, éternel, divin. La couleur de la
+  coquille dit la zone, celle des taches la rareté ; dès légendaire, l'œuf
+  brille. Plus la zone est loin du départ, plus ses œufs valent cher, et
   certains sortent **géants**.
-- **Acheter** : clic droit sur un œuf qui passe, s'il reste assez de pièces. On
-  le porte au-dessus de la tête ; dans sa base, il se pose tout seul sur un
+- **Attraper** : clic droit sur un œuf qui passe (contre des pièces). On le
+  porte au-dessus de la tête ; dans son enclos, il se pose tout seul sur un
   socle libre.
 - **Gagner** : sur son socle, l'œuf grandit (trois minutes) et rapporte des
-  pièces chaque seconde, d'autant plus qu'il est gros. Accroupi + clic droit
-  pour le vendre.
-- **Voler** (à plusieurs) : clic droit sur l'œuf d'une autre base, puis courir
-  jusqu'à la sienne. Le propriétaire est prévenu ; s'il rattrape le voleur,
-  l'œuf revient. Le **bouton de verrou** ferme la base une minute derrière une
-  barrière laser.
+  pièces chaque seconde. Accroupi + clic droit pour le vendre. Un œuf posé dans
+  l'enclos d'un joueur ne se prend plus.
 - **Admin Abuse** : tous les **dimanches de 16 h à 18 h** (heure de l'appareil),
   ou quand l'administrateur — l'hôte de la partie — tape `/adminabuse
   [minutes]` : ×2 chance (œufs rares), ×2 vitesse, ×2 argent, ×2 gros œuf,
-  ×2 croissance, et le **tapis administratif** qui ne porte que du rare et
-  l'œuf arc-en-ciel. `/adminabuse off` l'arrête, `/pieces <n>` donne des
+  ×2 croissance, et le **tapis administratif**, qui ne porte que du
+  légendaire et au-delà. `/adminabuse off` l'arrête, `/pieces <n>` donne des
   pièces (administrateur seulement).
 
 ### Armure ultime arc-en-ciel
 
-Un lingot arc-en-ciel (un lingot de netherite entouré de huit laines de
-couleur), puis les quatre pièces d'armure. Portée en entier, elle donne :
+Dans les mondes Minecraft (pas dans le mode « Vole un œuf »). Un lingot
+arc-en-ciel (un lingot de netherite entouré de huit laines de couleur), puis
+les quatre pièces d'armure. Portée en entier, elle donne :
 **vol** (double saut, même en survie), **super vitesse**, **super force**
 (coups ×4, minage ×5), **invincibilité** avec une **bulle anti-dégâts**
 visible, **souffle de feu** (`R`) qui enflamme les créatures et fait fondre la

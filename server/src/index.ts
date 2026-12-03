@@ -585,7 +585,7 @@ function cleanSnap(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (typeof r.u !== 'string' || !UID.test(r.u)) return null;
-  if (typeof r.k !== 'string' || !/^[a-z_]{2,24}$/.test(r.k)) return null;
+  if (typeof r.k !== 'string' || !/^[a-z0-9_]{2,32}$/.test(r.k)) return null;
   const x = num(r.x), y = num(r.y), z = num(r.z);
   if (x === null || y === null || z === null || Math.abs(x) > 3e7 || Math.abs(z) > 3e7 || y < -64 || y > 512) return null;
   const s: Record<string, unknown> = { u: r.u, k: r.k, d: dim(r.d), x, y, z };
