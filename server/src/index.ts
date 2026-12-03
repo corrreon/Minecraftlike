@@ -52,7 +52,9 @@ const MAX_NAME = 16;
 const MAX_ID = 65535;
 /** Écriture des créatures en base, au plus toutes les 30 s. */
 const PERSIST_EVERY = 30_000;
-const PROTOCOL = 2;
+const PROTOCOL = 3;
+/** Bases du mode « Vole un œuf ». */
+const MAX_BASES = 8;
 
 type Edit = [number, number, number, number];
 
@@ -186,7 +188,8 @@ export class Room extends DurableObject<Env> {
         const d = dim(msg.d);
         l.x = x; l.y = y; l.z = z; l.known = true;
         if (d !== l.d) this.changeDimension(ws, a, l, d);
-        this.broadcast(ws, { t: 'pos', id: a.id, x, y, z, yaw: num(msg.yaw) ?? 0, pitch: num(msg.pitch) ?? 0, d });
+        const pw = int(msg.pw) ?? 0;
+        this.broadcast(ws, { t: 'pos', id: a.id, x, y, z, yaw: num(msg.yaw) ?? 0, pitch: num(msg.pitch) ?? 0, d, pw: pw & 3 });
         return;
       }
       case 'blocks':
@@ -311,6 +314,34 @@ export class Room extends DurableObject<Env> {
         this.broadcast(ws, { t: 'flag', k: 'dragonSlain' });
         return;
       }
+      case 'base': {
+        // Mode « Vole un œuf » : prendre une base libre, ou verrouiller la sienne.
+        if (++l.events > MAX_EVENTS_PER_S) return;
+        const i = int(msg.i);
+        if (i === null || i < 0 || i >= MAX_BASES) return;
+        const bases = this.bases();
+        const cur = bases[i] ?? null;
+        if (msg.op === 'claim') {
+          // Déjà prise par un autre : on renvoie la liste à jour au demandeur.
+          if (cur && cur.name !== a.name) { this.send(ws, { t: 'bases', bases }); return; }
+          for (let k = 0; k < MAX_BASES; k++) if (bases[k]?.name === a.name) bases[k] = null; // une base par joueur
+          bases[i] = { name: a.name, lock: 0 };
+        } else if (msg.op === 'lock') {
+          if (!cur || cur.name !== a.name) return;
+          cur.lock = Math.min(Date.now() + 65_000, Math.max(0, num(msg.until) ?? 0));
+        } else return;
+        this.setMeta('bases', JSON.stringify(bases));
+        this.broadcast(null, { t: 'bases', bases });
+        return;
+      }
+      case 'admin': {
+        // Admin Abuse déclenché à la main : réservé à l'hôte de la partie.
+        if (!a.owner) { this.send(ws, { t: 'error', msg: 'Seul l’administrateur (l’hôte) peut faire ça.' }); return; }
+        const until = Math.max(0, Math.min(Date.now() + 4 * 3600_000, num(msg.until) ?? 0));
+        this.setMeta('adminUntil', String(until));
+        this.broadcast(null, { t: 'admin', until });
+        return;
+      }
       case 'chat': {
         const text = typeof msg.text === 'string' ? msg.text.slice(0, 200).trim() : '';
         if (!text || ++l.events > MAX_EVENTS_PER_S) return;
@@ -386,7 +417,7 @@ export class Room extends DurableObject<Env> {
     if (this.meta('seed') === null) {
       // Partie inconnue : seul un hôte peut la créer.
       const seed = num(msg.seed);
-      const type = msg.type === 'flat' || msg.type === 'oneblock' ? msg.type : 'normal';
+      const type = msg.type === 'flat' || msg.type === 'oneblock' || msg.type === 'eggs' ? msg.type : 'normal';
       if (!msg.host || seed === null) { this.kick(ws, 'Partie introuvable : vérifie le lien.'); return; }
       const token = randomToken();
       this.setMeta('seed', String(Math.trunc(seed)));
@@ -425,6 +456,8 @@ export class Room extends DurableObject<Env> {
       seed: Number(this.meta('seed')), type: this.meta('type'), mode: Number(this.meta('mode') ?? 0),
       host: this.meta('host'), players, edits: count,
       flags: { dragonSlain: this.meta('dragonSlain') === '1' },
+      bases: this.bases(),
+      adminUntil: Number(this.meta('adminUntil') ?? 0),
     });
 
     // Le monde tel qu'il est : toutes les modifications, par lots.
@@ -469,6 +502,14 @@ export class Room extends DurableObject<Env> {
     }
     try { ws.close(1000, 'Au revoir'); } catch { /* déjà fermée */ }
     this.persist();
+  }
+
+  private bases(): ({ name: string; lock: number } | null)[] {
+    try {
+      const b = JSON.parse(this.meta('bases') ?? '[]');
+      if (Array.isArray(b)) return Array.from({ length: MAX_BASES }, (_, i) => (b[i] && typeof b[i].name === 'string' ? { name: b[i].name, lock: Number(b[i].lock) || 0 } : null));
+    } catch { /* méta abîmée */ }
+    return Array.from({ length: MAX_BASES }, () => null);
   }
 
   // --- Persistance des créatures -----------------------------------------------
@@ -548,7 +589,8 @@ function cleanSnap(raw: unknown): Record<string, unknown> | null {
   const x = num(r.x), y = num(r.y), z = num(r.z);
   if (x === null || y === null || z === null || Math.abs(x) > 3e7 || Math.abs(z) > 3e7 || y < -64 || y > 512) return null;
   const s: Record<string, unknown> = { u: r.u, k: r.k, d: dim(r.d), x, y, z };
-  for (const f of ['yw', 'h', 'f', 'a', 'ty', 'p', 'r']) {
+  // Champs des œufs : état, base, socle, croissance, porteur.
+  for (const f of ['yw', 'h', 'f', 'a', 'ty', 'p', 'r', 'es', 'eb', 'ep', 'eg', 'ec']) {
     const v = num(r[f]);
     if (v !== null) s[f] = v;
   }

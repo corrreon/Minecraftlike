@@ -9,7 +9,10 @@
 /** Adresse du serveur, fixée à la construction du site (voir le déploiement). */
 export const MULTI_URL: string = (import.meta.env.VITE_MP_URL as string | undefined) ?? '';
 
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
+
+/** Base du mode « Vole un œuf » : qui l'occupe, verrouillée jusqu'à quand. */
+export type BaseInfo = { name: string; lock: number } | null;
 
 export type Edit = [number, number, number, number];
 
@@ -51,6 +54,12 @@ export interface Snap {
   lp?: [number, number, number];
   /** Propriétaire (rempli par le serveur). */
   o?: number;
+  /** Œufs : état (0 tapis, 1 porté, 2 sur socle), base, socle, croissance, porteur. */
+  es?: number;
+  eb?: number;
+  ep?: number;
+  eg?: number;
+  ec?: number;
 }
 
 export type Slot = [number, number, number] | null;
@@ -60,12 +69,14 @@ export interface Welcome {
   owner: boolean;
   created: boolean;
   seed: number;
-  type: 'normal' | 'flat' | 'oneblock';
+  type: 'normal' | 'flat' | 'oneblock' | 'eggs';
   mode: number;
   host: string;
   players: RemotePlayerInfo[];
   edits: number;
   flags?: { dragonSlain?: boolean };
+  bases?: BaseInfo[];
+  adminUntil?: number;
 }
 
 export interface NetHandlers {
@@ -83,10 +94,13 @@ export interface NetHandlers {
   onHurt(dmg: number): void;
   onChest(dimension: string, x: number, y: number, z: number, slots: Slot[]): void;
   onFlag(key: string): void;
+  onBases(bases: BaseInfo[]): void;
+  onAdmin(until: number): void;
   onReady(): void;
   onJoin(id: number, name: string): void;
   onLeave(id: number): void;
-  onPos(id: number, x: number, y: number, z: number, yaw: number, pitch: number, dimension: string): void;
+  /** `powers` : 1 bulle anti-dégâts, 2 invisible. */
+  onPos(id: number, x: number, y: number, z: number, yaw: number, pitch: number, dimension: string, powers: number): void;
   onChat(name: string, text: string): void;
   onError(message: string, fatal: boolean): void;
   onClose(): void;
@@ -181,11 +195,13 @@ export class NetSession {
       case 'hurt': h.onHurt(Number(m.dmg)); break;
       case 'chest': if (Array.isArray(m.slots)) h.onChest(String(m.d), Number(m.x), Number(m.y), Number(m.z), m.slots as Slot[]); break;
       case 'flag': h.onFlag(String(m.k)); break;
+      case 'bases': if (Array.isArray(m.bases)) h.onBases(m.bases as BaseInfo[]); break;
+      case 'admin': h.onAdmin(Number(m.until) || 0); break;
       case 'ready': h.onReady(); break;
       case 'join': h.onJoin(Number(m.id), String(m.name)); break;
       case 'leave': h.onLeave(Number(m.id)); break;
       case 'pos':
-        h.onPos(Number(m.id), Number(m.x), Number(m.y), Number(m.z), Number(m.yaw), Number(m.pitch), String(m.d ?? 'overworld'));
+        h.onPos(Number(m.id), Number(m.x), Number(m.y), Number(m.z), Number(m.yaw), Number(m.pitch), String(m.d ?? 'overworld'), Number(m.pw ?? 0));
         break;
       case 'chat': h.onChat(String(m.name), String(m.text)); break;
       case 'error': h.onError(String(m.msg), m.fatal === true); break;
@@ -196,8 +212,8 @@ export class NetSession {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(data));
   }
 
-  sendPos(x: number, y: number, z: number, yaw: number, pitch: number, dimension: string): void {
-    this.send({ t: 'pos', x: round2(x), y: round2(y), z: round2(z), yaw: round2(yaw), pitch: round2(pitch), d: dimension });
+  sendPos(x: number, y: number, z: number, yaw: number, pitch: number, dimension: string, powers = 0): void {
+    this.send({ t: 'pos', x: round2(x), y: round2(y), z: round2(z), yaw: round2(yaw), pitch: round2(pitch), d: dimension, pw: powers });
   }
 
   queueEdit(x: number, y: number, z: number, id: number, dimension: string): void {
@@ -244,6 +260,14 @@ export class NetSession {
 
   flag(key: string): void {
     this.send({ t: 'flag', k: key });
+  }
+
+  base(index: number, op: 'claim' | 'lock', until = 0): void {
+    this.send({ t: 'base', i: index, op, until });
+  }
+
+  admin(until: number): void {
+    this.send({ t: 'admin', until });
   }
 
   chat(text: string): void {

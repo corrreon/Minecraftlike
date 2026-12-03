@@ -430,6 +430,25 @@ item('tandem', { name: 'Tandem', maxStack: 1, color: 0x2aa04a, icon: 'vehicle' }
 item('scooter', { name: 'Trottinette', maxStack: 1, color: 0xd02a2a, icon: 'vehicle' });
 item('quad', { name: 'Quad', maxStack: 1, color: 0xe07a1a, icon: 'vehicle' });
 
+// Armure ultime arc-en-ciel : portée en entier, elle donne tous les pouvoirs.
+item('rainbow_ingot', { name: 'Lingot arc-en-ciel', color: 0xd04ad0, icon: 'ingot' });
+for (const p of ARMOR_PIECES) {
+  item(`rainbow_${p.key}`, {
+    name: `${p.name} ultime arc-en-ciel`,
+    maxStack: 1,
+    color: 0xd04ad0,
+    icon: 'armor',
+    durability: 100000,
+    armor: { slot: p.slot, defense: [5, 10, 8, 5][p.slot] },
+  });
+}
+
+// Blocs du mode « Vole un œuf », pour qui voudrait bâtir son propre circuit.
+for (const key of ['conveyor', 'admin_conveyor', 'egg_pedestal', 'base_totem', 'base_lock']) {
+  const b = BLOCK_BY_KEY.get(key)!;
+  item(key, { name: b.name, block: b.id, icon: 'block' });
+}
+
 /** Objets qui font apparaître un engin piloté. */
 export const VEHICLE_ITEMS = new Set([
   'plane', 'tank', 'lamborghini', 'tesla', 'porsche', 'fighter_jet', 'helicopter', 'airbus',

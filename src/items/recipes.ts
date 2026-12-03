@@ -247,6 +247,16 @@ RECIPES.push(shaped(['III', ' G ', 'IYI'], { I: 'iron_ingot', G: 'glass', Y: 'ye
 RECIPES.push(shaped(['GGG', 'IBI', 'III'], { G: 'glass', I: 'iron_block', B: 'blue_wool' }, 'airbus'));
 RECIPES.push(shaped(['RRR', 'RDR', 'RRR'], { R: 'rotten_flesh', D: 'diamond' }, 'mutant_zombie_spawn_egg'));
 
+// --- Armure ultime arc-en-ciel ---------------------------------------------------
+RECIPES.push(shaped(['ROY', 'MNL', 'PBC'], {
+  R: 'red_wool', O: 'orange_wool', Y: 'yellow_wool', L: 'lime_wool', C: 'cyan_wool',
+  B: 'blue_wool', P: 'purple_wool', M: 'magenta_wool', N: 'netherite_ingot',
+}, 'rainbow_ingot'));
+RECIPES.push(shaped(['III', 'I I'], { I: 'rainbow_ingot' }, 'rainbow_helmet'));
+RECIPES.push(shaped(['I I', 'III', 'III'], { I: 'rainbow_ingot' }, 'rainbow_chestplate'));
+RECIPES.push(shaped(['III', 'I I', 'I I'], { I: 'rainbow_ingot' }, 'rainbow_leggings'));
+RECIPES.push(shaped(['I I', 'I I'], { I: 'rainbow_ingot' }, 'rainbow_boots'));
+
 // --- Bateaux, deux-roues, quad ------------------------------------------------
 RECIPES.push(shaped(['P P', 'PPP'], { P: PLANKS }, 'rowboat'));
 RECIPES.push(shaped(['G  ', 'WWW', 'III'], { G: 'glass', W: 'white_wool', I: 'iron_ingot' }, 'speedboat'));

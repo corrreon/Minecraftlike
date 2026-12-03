@@ -37,6 +37,8 @@ export interface TouchHandlers {
   onDebug(): void;
   /** Q : jeter l'objet tenu. */
   onDrop(): void;
+  /** Pouvoirs de l'armure ultime : souffle de feu, de glace, invisibilité. */
+  onPower(kind: 'fire' | 'ice' | 'invis'): void;
   /** Clic milieu : prendre le bloc visé. */
   onPick(): void;
 }
@@ -50,6 +52,7 @@ export class Hud {
   private heldName: HTMLElement;
   private airspeedEl: HTMLElement;
   private playersEl: HTMLElement;
+  private eggsEl: HTMLElement;
   private debugEl: HTMLElement;
   private toastStack: HTMLElement;
   private vignette: HTMLElement;
@@ -63,6 +66,7 @@ export class Hud {
   private lastSelected = -1;
   private heldTimer = 0;
   private touchReady = false;
+  private powersEl: HTMLElement | null = null;
 
   constructor() {
     this.root = document.getElementById('hud')!;
@@ -73,6 +77,7 @@ export class Hud {
     this.heldName = document.getElementById('held-item-name')!;
     this.airspeedEl = document.getElementById('airspeed')!;
     this.playersEl = document.getElementById('mp-players')!;
+    this.eggsEl = document.getElementById('eggs-hud')!;
     this.debugEl = document.getElementById('debug')!;
     this.toastStack = document.getElementById('toast-stack')!;
     this.vignette = document.getElementById('hit-vignette')!;
@@ -195,6 +200,18 @@ export class Hud {
     this.airspeedEl.textContent = `${speed.toFixed(0)} m/s${speed < stall ? '  ⚠ décrochage' : ''}`;
   }
 
+  /** Bandeau du mode « Vole un œuf » (`null` : hors du mode). */
+  setEggs(text: string | null, admin = false): void {
+    this.eggsEl.classList.toggle('show', text !== null);
+    this.eggsEl.classList.toggle('admin', admin);
+    if (text !== null && this.eggsEl.textContent !== text) this.eggsEl.textContent = text;
+  }
+
+  /** Affiche ou masque les boutons tactiles des pouvoirs. */
+  setPowers(on: boolean): void {
+    this.powersEl?.classList.toggle('show', on);
+  }
+
   /** Liste des joueurs de la partie (`null` : pas de partie en cours). */
   setPlayers(text: string | null): void {
     this.playersEl.classList.toggle('show', text !== null);
@@ -286,6 +303,12 @@ export class Hud {
     hold(this.touchLayer, 'sneak', '⤓', 'S’accroupir / descendre', handlers.onSneak);
     hold(this.touchLayer, 'attack', '⛏', 'Casser / attaquer', handlers.onAttack);
     hold(this.touchLayer, 'use', '▣', 'Poser / utiliser', handlers.onUse);
+
+    // Pouvoirs de l'armure ultime : n'apparaissent que quand on la porte.
+    this.powersEl = el('div', 'touch-powers', this.touchLayer);
+    tap(this.powersEl, 'power', '🔥', 'Souffle de feu', () => handlers.onPower('fire'));
+    tap(this.powersEl, 'power', '❄', 'Souffle de glace', () => handlers.onPower('ice'));
+    tap(this.powersEl, 'power', '👻', 'Invisibilité', () => handlers.onPower('invis'));
 
     // Course : une bascule, personne ne garde un doigt sur Ctrl.
     let sprinting = false;

@@ -60,6 +60,12 @@ export class Player {
   sneaking = false;
   sprinting = false;
   flying = false;
+  /** Multiplicateur de vitesse (armure ultime, Admin Abuse). */
+  speedMul = 1;
+  /** Peut voler en survie (double appui sur saut), comme en créatif. */
+  canFly = false;
+  /** Aucun dégât, d'où qu'il vienne (armure ultime). */
+  invincible = false;
   /** Vue à la troisième personne (0 = première, 1 = arrière, 2 = avant). */
   cameraMode = 0;
 
@@ -154,7 +160,7 @@ export class Player {
     // Double appui sur saut : bascule du vol en créatif.
     if (input.jump) {
       if (this.lastJumpTap < 0) {
-        if (this.mode === GameMode.Creative || this.mode === GameMode.Spectator) {
+        if (this.mode === GameMode.Creative || this.mode === GameMode.Spectator || this.canFly) {
           if (elapsed - this.lastJumpRelease < 0.32) {
             this.flying = !this.flying;
             this.velocity.y = 0;
@@ -166,7 +172,7 @@ export class Player {
       this.lastJumpRelease = elapsed;
       this.lastJumpTap = -1;
     }
-    if (this.mode === GameMode.Survival) this.flying = false;
+    if (this.mode === GameMode.Survival && !this.canFly) this.flying = false;
     if (this.mode === GameMode.Spectator) this.flying = true;
 
     // --- Direction souhaitée ---
@@ -241,7 +247,7 @@ export class Player {
   private lastJumpRelease = -10;
 
   private walkStep(dt: number, wishX: number, wishZ: number, input: InputState): void {
-    const target = this.sneaking ? SNEAK_SPEED : this.sprinting ? SPRINT_SPEED : WALK_SPEED;
+    const target = (this.sneaking ? SNEAK_SPEED : this.sprinting ? SPRINT_SPEED : WALK_SPEED) * this.speedMul;
     const control = this.onGround || this.onLadder ? 12 : 2.6;
     this.velocity.x += (wishX * target - this.velocity.x) * Math.min(1, control * dt);
     this.velocity.z += (wishZ * target - this.velocity.z) * Math.min(1, control * dt);
@@ -287,7 +293,7 @@ export class Player {
   }
 
   private flyStep(dt: number, wishX: number, wishZ: number, input: InputState): void {
-    const target = input.sprint ? FLY_SPRINT : FLY_SPEED;
+    const target = (input.sprint ? FLY_SPRINT : FLY_SPEED) * this.speedMul;
     this.velocity.x += (wishX * target - this.velocity.x) * Math.min(1, 10 * dt);
     this.velocity.z += (wishZ * target - this.velocity.z) * Math.min(1, 10 * dt);
     let vy = 0;
@@ -431,7 +437,7 @@ export class Player {
 
   /** Inflige des dégâts. `bypassArmor` ignore la réduction (noyade, famine). */
   damage(amount: number, bypassArmor = false, defense = 0): void {
-    if (this.mode !== GameMode.Survival || this.dead) return;
+    if (this.mode !== GameMode.Survival || this.dead || this.invincible) return;
     if (this.hurtCooldown > 0 && !bypassArmor) return;
     let final = amount;
     if (!bypassArmor && defense > 0) final = amount * (1 - Math.min(0.8, defense * 0.04));

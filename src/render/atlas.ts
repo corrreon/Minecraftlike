@@ -825,6 +825,60 @@ const PAINTERS: Record<string, (t: Tile, rnd: () => number) => void> = {
   lever_knob_off: (t, r) => grainy(t, rgb(0xd02a2a), r, 0.12, 3),
   lever_knob_on: (t, r) => grainy(t, rgb(0x2ad04a), r, 0.12, 3),
 
+  // --- Mode « Vole un œuf » ---------------------------------------------------
+  // Tapis : bande sombre striée de chevrons qui indiquent le sens de marche.
+  conveyor: (t, r) => {
+    grainy(t, rgb(0x2a2c30), r, 0.08, 3);
+    for (let y = 0; y < 16; y++) {
+      const k = y % 8;
+      for (let x = 0; x < 16; x++) {
+        if (x < 2 || x > 13) { t.px(x, y, rgb(0xd8c020)); continue; }
+        if (Math.abs(x - 7.5) + k === 7 || Math.abs(x - 7.5) + k === 6) t.px(x, y, rgb(0x8a8e96));
+      }
+    }
+  },
+  admin_conveyor: (t, r) => {
+    grainy(t, rgb(0x3a2a10), r, 0.08, 3);
+    for (let y = 0; y < 16; y++) {
+      const k = y % 8;
+      for (let x = 0; x < 16; x++) {
+        if (x < 2 || x > 13) { t.px(x, y, rgb(0xd03030)); continue; }
+        if (Math.abs(x - 7.5) + k === 7 || Math.abs(x - 7.5) + k === 6) t.px(x, y, rgb(0xffd040));
+      }
+    }
+  },
+  conveyor_side: (t, r) => {
+    grainy(t, rgb(0x5a5e66), r, 0.1, 3);
+    for (let x = 0; x < 16; x++) { t.px(x, 0, rgb(0xd8c020)); t.px(x, 1, rgb(0x1c1c20)); t.px(x, 2, rgb(0xd8c020)); }
+  },
+  pedestal_top: (t, r) => {
+    grainy(t, rgb(0xe8e4dc), r, 0.06, 3);
+    for (let i = 0; i < 16; i++) { t.px(i, 0, rgb(0xd8b040)); t.px(i, 15, rgb(0xd8b040)); t.px(0, i, rgb(0xd8b040)); t.px(15, i, rgb(0xd8b040)); }
+  },
+  base_totem: (t, r) => {
+    planks(t, rgb(0x9a7440), r, 6, true);
+    // Une petite maison : « ici, c'est chez moi ».
+    for (let y = 5; y < 12; y++) for (let x = 4; x < 12; x++) t.px(x, y, rgb(0xe8e4dc));
+    for (let i = 0; i < 5; i++) for (let x = 3 + i; x < 13 - i; x++) t.px(x, 5 - i, rgb(0xd03030));
+    for (let y = 8; y < 12; y++) for (let x = 7; x < 9; x++) t.px(x, y, rgb(0x6a4a2a));
+  },
+  base_lock: (t, r) => {
+    metalTile(t, r, 0xb0b6bd);
+    for (let y = 7; y < 13; y++) for (let x = 4; x < 12; x++) t.px(x, y, rgb(0xd02a2a));
+    for (let y = 3; y < 7; y++) { t.px(5, y, rgb(0x5a5e66)); t.px(10, y, rgb(0x5a5e66)); }
+    for (let x = 5; x < 11; x++) t.px(x, 3, rgb(0x5a5e66));
+    t.px(7, 9, rgb(0x1c1c20)); t.px(8, 9, rgb(0x1c1c20)); t.px(7, 10, rgb(0x1c1c20)); t.px(8, 10, rgb(0x1c1c20));
+  },
+  laser: (t) => {
+    t.clear();
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const ligne = y % 8 < 2;
+        t.set(x, y, ligne ? rgb(0xff4040) : rgb(0xff8080), ligne ? 220 : 70);
+      }
+    }
+  },
+
   // Carottes : fanes vertes et racines orange qui pointent.
   carrots: (t, r) => {
     t.clear();

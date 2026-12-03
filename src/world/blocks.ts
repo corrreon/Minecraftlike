@@ -1197,6 +1197,29 @@ for (const state of ['off', 'on'] as const) {
   });
 }
 
+// --- Mode « Vole un œuf » --------------------------------------------------------
+
+/** Tapis roulant : les œufs y défilent de zone en zone. */
+define('conveyor', { name: 'Tapis roulant', textures: { top: 'conveyor', bottom: 'smooth_stone', side: 'conveyor_side' }, hardness: -1, sound: 'metal' });
+/** Tapis administratif : il ne tourne que pendant l'Admin Abuse. */
+define('admin_conveyor', { name: 'Tapis administratif', textures: { top: 'admin_conveyor', bottom: 'smooth_stone', side: 'conveyor_side' }, hardness: -1, sound: 'metal', emission: 6 });
+/** Socle d'une base : un œuf y pousse et rapporte des pièces. */
+define('egg_pedestal', {
+  name: 'Socle à œuf',
+  textures: { top: 'pedestal_top', side: 'quartz', bottom: 'quartz' },
+  layer: RenderLayer.Cutout, opaque: false, lightFilter: 0, hardness: -1, sound: 'stone',
+  boxes: [[0.12, 0, 0.12, 0.88, 0.25, 0.88], [0.25, 0.25, 0.25, 0.75, 0.5, 0.75]],
+});
+/** Totem d'une base : clic droit pour la prendre. */
+define('base_totem', { name: 'Totem de base', textures: { top: 'gold_block', bottom: 'gold_block', side: 'base_totem' }, hardness: -1, sound: 'wood', emission: 4 });
+/** Bouton de verrou : ferme la base derrière une barrière laser. */
+define('base_lock', { name: 'Verrou de base', textures: { top: 'iron_block', bottom: 'iron_block', side: 'base_lock' }, hardness: -1, sound: 'metal', emission: 3 });
+/** Barrière laser : infranchissable tant que la base est verrouillée. */
+define('laser', {
+  name: 'Barrière laser', textures: 'laser', layer: RenderLayer.Translucent, opaque: false, lightFilter: 0,
+  hardness: -1, sound: 'glass', emission: 10, drop: 'air',
+});
+
 export const AIR = 0;
 export const BLOCK_COUNT = BLOCKS.length;
 

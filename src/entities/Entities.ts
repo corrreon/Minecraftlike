@@ -25,6 +25,7 @@ import type { World } from '../world/World';
 import { moveBox, type Box } from '../player/physics';
 import { mulberry32 } from '../world/noise';
 import type { Snap } from '../net/Multiplayer';
+import { RAINBOW_EGG, ZONES } from '../eggs/layout';
 
 export type MobKind =
   | 'pig' | 'cow' | 'sheep' | 'chicken' | 'horse'
@@ -34,7 +35,8 @@ export type MobKind =
   | 'plane' | 'tank' | 'lamborghini' | 'tesla' | 'porsche'
   | 'fighter_jet' | 'helicopter' | 'airbus' | 'mutant_zombie'
   | 'rowboat' | 'speedboat' | 'motorbike' | 'bicycle' | 'tandem' | 'scooter' | 'quad'
-  | 'dog' | 'cat';
+  | 'dog' | 'cat'
+  | `egg_${string}`;
 
 interface MobPart {
   name: string;
@@ -77,6 +79,8 @@ interface MobTraits {
   seats?: number;
   /** Animal de compagnie : on l'apprivoise avec cette friandise. */
   treat?: string;
+  /** Œuf du mode « Vole un œuf » : rang de sa zone (9 = arc-en-ciel). */
+  egg?: number;
   /** Engin (avion, voiture, tank) : ni IA, ni errance, ni disparition au loin. */
   machine?: boolean;
   /**
@@ -802,6 +806,27 @@ export const MOBS: Record<MobKind, MobDef> = {
     { treat: 'chicken' }),
 };
 
+// Œufs du mode « Vole un œuf » : une coquille ovoïde en quatre étages, mouchetée.
+[...ZONES, RAINBOW_EGG].forEach((z, tier) => {
+  const parts: MobPart[] = [
+    { name: 'base', size: [0.5, 0.2, 0.5], offset: [0, 0.1, 0], color: z.shell },
+    { name: 'ventre', size: [0.7, 0.4, 0.7], offset: [0, 0.4, 0], color: z.shell },
+    { name: 'epaule', size: [0.6, 0.25, 0.6], offset: [0, 0.72, 0], color: z.shell },
+    { name: 'sommet', size: [0.38, 0.14, 0.38], offset: [0, 0.91, 0], color: z.shell },
+    { name: 'tache1', size: [0.16, 0.14, 0.04], offset: [0.12, 0.5, -0.36], color: z.spots },
+    { name: 'tache2', size: [0.04, 0.12, 0.14], offset: [0.36, 0.36, 0.1], color: z.spots },
+    { name: 'tache3', size: [0.12, 0.1, 0.04], offset: [-0.15, 0.7, 0.31], color: z.spots },
+    { name: 'tache4', size: [0.04, 0.14, 0.12], offset: [-0.36, 0.45, -0.08], color: z.spots },
+  ];
+  // L'œuf arc-en-ciel porte des bandes de toutes les couleurs.
+  if (z.key === 'rainbow') {
+    [0xe03030, 0xf08020, 0xf0d020, 0x40c040, 0x3080e0, 0x9040c0].forEach((c, i) => {
+      parts.push({ name: `bande${i}`, size: [0.72, 0.06, 0.72], offset: [0, 0.24 + i * 0.1, 0], color: c });
+    });
+  }
+  (MOBS as Record<string, MobDef>)[`egg_${z.key}`] = M(`Œuf ${z.name}`, false, 1000, 0, 0.7, 1.0, 0, 0, 0, [], parts, { egg: tier });
+});
+
 // --- Modèle de vol ---------------------------------------------------------
 // Volontairement « arcade » : on vole là où l'on regarde, et la seule chose à
 // surveiller est la vitesse. Un modèle réaliste demanderait un manche, des
@@ -914,6 +939,18 @@ export class Mob {
   lastSnapAge = 0;
   /** Sa disparition a déjà été annoncée (ou ne doit pas l'être). */
   goneSent = false;
+  /** Figée par le souffle de glace : secondes restantes. */
+  frozen = 0;
+  /** Œuf : 0 sur le tapis, 1 porté, 2 sur un socle. */
+  eggState = 0;
+  /** Base du socle (ou base d'origine d'un œuf volé), et numéro du socle. */
+  eggBase = -1;
+  eggSlot = -1;
+  /** Croissance sur le socle, de 0 à 1. */
+  growth = 0;
+  giant = false;
+  /** Joueur qui porte l'œuf. */
+  carrier = 0;
   /** Animal de compagnie apprivoisé : il suit son maître. */
   tamed = false;
   /** Assis sur ordre : il ne bouge plus. */
@@ -967,6 +1004,11 @@ export class Mob {
     // Un engin piloté a sa propre physique : ni décision, ni errance, ni
     // poursuite. Le brancher dans la chaîne commune reviendrait à laisser
     // l'errance écraser les commandes une image sur deux.
+    // Un œuf ne pense pas : le jeu le déplace (tapis, porteur, socle).
+    if (this.def.egg !== undefined) {
+      this.placeEgg(world, dayFactor);
+      return;
+    }
     if (this.def.aircraft && this.ridden) {
       if (this.def.flight?.heli) this.updateHelicopter(dt, world, dayFactor);
       else this.updateAircraft(dt, world, dayFactor);
@@ -1156,6 +1198,15 @@ export class Mob {
           if (this.hurt(2)) { this.diedBurning = true; this.dead = true; return; }
         }
       }
+    }
+
+    // Figée par la glace : elle ne bouge plus tant que ça dure.
+    if (this.frozen > 0) {
+      this.frozen -= dt;
+      wishX = 0;
+      wishZ = 0;
+      this.velocity.x *= 0.5;
+      this.velocity.z *= 0.5;
     }
 
     // --- Physique ---
@@ -1445,6 +1496,18 @@ export class Mob {
     }
   }
 
+  /** Œuf : taille selon la croissance (et géant), rotation lente, lumière. */
+  private placeEgg(world: World, dayFactor: number): void {
+    const size = (this.giant ? 1.6 : 1) * (0.8 + this.growth * 0.7);
+    this.group.position.copy(this.position);
+    this.group.scale.setScalar(size);
+    this.group.rotation.set(0, this.age * (this.eggState === 2 ? 0.6 : 0), 0);
+    const l = world.getLight(Math.floor(this.position.x), Math.floor(this.position.y + 1), Math.floor(this.position.z));
+    voxelLightColor(l >> 4, l & 15, dayFactor, lightColor);
+    (this.material.uniforms.uLight.value as Color).copy(lightColor);
+    this.material.uniforms.uFlash.value = this.def.egg === 9 ? 0.25 + Math.sin(this.age * 4) * 0.15 : 0;
+  }
+
   /** Cap et assiette actuels (pour asseoir pilote et passagers). */
   attitude(): { yaw: number; pitch: number } {
     return { yaw: this.yaw, pitch: this.def.aircraft ? this.pitch : 0 };
@@ -1643,6 +1706,10 @@ export class Mob {
     if (this.def.vehicle?.cannon) s.ty = r2(this.turretYaw);
     if (this.def.aircraft) { s.p = r2(this.pitch); s.r = r2(this.roll); }
     if (this.leashPost) s.lp = [this.leashPost.x, this.leashPost.y, this.leashPost.z];
+    if (this.def.egg !== undefined) {
+      s.es = this.eggState; s.eb = this.eggBase; s.ep = this.eggSlot; s.eg = Math.round(this.growth * 1000) / 1000; s.ec = this.carrier;
+      s.f = (s.f ?? 0) | (this.giant ? 128 : 0);
+    }
     return s;
   }
 
@@ -1662,6 +1729,14 @@ export class Mob {
     this.fuse = f & 16 ? Math.max(0, this.fuse) : -1;
     this.tamed = (f & 32) !== 0;
     this.sitting = (f & 64) !== 0;
+    if (this.def.egg !== undefined) {
+      this.giant = (f & 128) !== 0;
+      this.eggState = s.es ?? 0;
+      this.eggBase = s.eb ?? -1;
+      this.eggSlot = s.ep ?? -1;
+      this.growth = s.eg ?? 0;
+      this.carrier = s.ec ?? 0;
+    }
     if (s.a !== undefined) this.airspeed = s.a;
     if (s.ty !== undefined) this.targetTurret = s.ty;
     if (s.p !== undefined) this.targetPitch = s.p;
@@ -1680,6 +1755,12 @@ export class Mob {
   /** Copie : glisse vers l'état reçu, s'anime, s'éclaire. */
   updatePuppet(dt: number, world: World, dayFactor: number): void {
     this.age += dt;
+    if (this.def.egg !== undefined) {
+      if (this.position.distanceToSquared(this.target) > 400) this.position.copy(this.target);
+      else this.position.lerp(this.target, Math.min(1, 12 * dt));
+      this.placeEgg(world, dayFactor);
+      return;
+    }
     if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 3);
     if (this.fuse >= 0) this.fuse += dt;
     const k = Math.min(1, 10 * dt);

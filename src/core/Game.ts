@@ -7,6 +7,8 @@ import {
   BoxGeometry,
   BufferAttribute,
   CanvasTexture,
+  DoubleSide,
+  SphereGeometry,
   Sprite,
   SpriteMaterial,
   BufferGeometry,
@@ -67,11 +69,14 @@ import { Hud, type TouchHandlers } from '../ui/Hud';
 import { Screens, type FurnaceState, type MultiInfo } from '../ui/Screens';
 import { buildIcons } from '../ui/icons';
 import { mulberry32 } from '../world/noise';
+import { EggGame, eggZone, fmt } from '../eggs/EggGame';
 import { MULTI_URL, NetSession, inviteLink, newRoomCode, parseRoomCode, type Edit, type HelloOptions, type Slot, type Snap, type Welcome } from '../net/Multiplayer';
 
 /** Avatar d'un autre joueur de la partie. */
 interface RemoteAvatar {
   name: string;
+  /** 1 bulle anti-dégâts, 2 invisible. */
+  powers: number;
   group: Group;
   limbs: Group[];
   target: Vector3;
@@ -190,7 +195,12 @@ export class Game {
   /** Notre identifiant dans la partie (attribué par le serveur). */
   private myNetId = 0;
   /** Créature demandée au serveur avant de la monter ou de la tenir en laisse. */
-  private pendingClaim: { uid: string; action: 'mount' | 'leash' | 'tame' | 'sit'; at: number } | null = null;
+  private pendingClaim: { uid: string; action: string; at: number } | null = null;
+  /** Mode « Vole un œuf » (monde de ce type uniquement). */
+  private eggs: EggGame | null = null;
+  private eggHudTimer = 0;
+  /** Bases et Admin Abuse reçus du serveur (même avant que le mode démarre). */
+  private netEggState: { bases: (import('../net/Multiplayer').BaseInfo)[]; adminUntil: number } = { bases: [], adminUntil: 0 };
   private entSendTimer = 0;
   private applyingRemote = false;
   private remotes = new Map<number, RemoteAvatar>();
@@ -204,6 +214,13 @@ export class Game {
   /** Invité tout juste arrivé : il sera posé à côté du premier joueur aperçu. */
   private netJoinPending = false;
   private netHudTimer = 0;
+
+  // --- Armure ultime arc-en-ciel ---
+  /** Les quatre pièces sont portées : tous les pouvoirs sont actifs. */
+  private ultimate = false;
+  private invisible = false;
+  private powerCooldown = 0;
+  private bubble: Mesh | null = null;
 
   /** Engin dans lequel on voyage comme passager (quelqu'un d'autre pilote). */
   private passengerOf: Mob | null = null;
@@ -738,6 +755,13 @@ export class Game {
     this.dayTime = meta.dayTime ?? 0.42;
     this.playtime = meta.playtime ?? 0;
 
+    this.eggs = this.worldType === 'eggs' ? new EggGame(this.eggHost()) : null;
+    if (this.eggs && this.netActive) {
+      this.eggs.bases = this.netEggState.bases.length ? this.netEggState.bases : this.eggs.bases;
+      this.eggs.adminUntil = this.netEggState.adminUntil;
+    }
+    if (!this.eggs) this.hud.setEggs(null);
+
     const saved = await this.save.loadPlayer();
     if (saved) this.applyPlayerSave(saved);
     else {
@@ -797,6 +821,7 @@ export class Game {
     this.inventory.main.deserialize(s.main);
     this.inventory.armor.deserialize(s.armor);
     if (s.spawn) this.spawnPoint.set(s.spawn[0], s.spawn[1], s.spawn[2]);
+    if (this.eggs) this.eggs.coins = s.coins ?? 0;
   }
 
   private giveStarterKit(): void {
@@ -808,6 +833,8 @@ export class Game {
 
   private teardownWorld(): void {
     this.sessionReady = false;
+    this.eggs = null;
+    this.hud.setEggs(null);
     if (this.chunks) {
       this.chunks.dispose();
       this.scene.remove(this.chunks.group);
@@ -955,6 +982,10 @@ export class Game {
     this.input.onKey('KeyF', () => {
       this.player.cameraMode = (this.player.cameraMode + 1) % 3;
     });
+    // Pouvoirs de l'armure ultime : R feu, G glace, V invisibilité.
+    this.input.onKey('KeyR', () => { if (!this.paused && !this.screens.isOpen && !this.consoleOpen) this.usePower('fire'); });
+    this.input.onKey('KeyG', () => { if (!this.paused && !this.screens.isOpen && !this.consoleOpen) this.usePower('ice'); });
+    this.input.onKey('KeyV', () => { if (!this.paused && !this.screens.isOpen && !this.consoleOpen) this.usePower('invis'); });
 
     // `preventDefault` évite que la touche d'ouverture ne soit saisie dans le
     // champ que l'on vient de focaliser.
@@ -1191,6 +1222,26 @@ export class Game {
     const parts = text.split(/\s+/);
     const cmd = (parts.shift() ?? '').toLowerCase();
     switch (cmd) {
+      case 'adminabuse':
+      case 'admin': {
+        if (!this.eggs) { this.echo('Réservé au mode « Vole un œuf ».'); break; }
+        if (this.net && this.netRole !== 'host') { this.echo('Seul l’administrateur (l’hôte de la partie) peut déclencher l’Admin Abuse.'); break; }
+        const a = parts[0]?.toLowerCase();
+        const minutes = a === 'off' || a === 'stop' ? 0 : Math.max(1, Math.min(240, Number(a) || 120));
+        this.eggs.startAdmin(minutes);
+        this.echo(minutes ? `⚡ Admin Abuse lancé pour ${minutes} minutes !` : 'Admin Abuse arrêté.');
+        break;
+      }
+      case 'pieces':
+      case 'coins': {
+        if (!this.eggs) { this.echo('Réservé au mode « Vole un œuf ».'); break; }
+        if (this.net && this.netRole !== 'host') { this.echo('Commande réservée à l’administrateur.'); break; }
+        const n = Number(parts[0]);
+        if (!Number.isFinite(n)) { this.echo('Usage : /pieces <nombre>'); break; }
+        this.eggs.coins = Math.max(0, this.eggs.coins + n);
+        this.echo(`Pièces : ${fmt(this.eggs.coins)}`);
+        break;
+      }
       case 'dire':
       case 'say':
       case 'chat': {
@@ -1517,6 +1568,8 @@ export class Game {
     this.updateEntities(dt, active);
     if (active) { this.updateMount(dt); this.updateSeat(); this.updatePassenger(dt); }
     this.updateTracers(dt);
+    this.updatePowers(dt);
+    this.updateEggs(dt, active);
     this.updateGauge();
     this.updateNet(dt);
     this.updateBlockEntities(dt);
@@ -1561,8 +1614,9 @@ export class Game {
       onAttack: (v: boolean) => this.input.setVirtual('attack', v),
       onUse: (v: boolean) => this.input.setVirtual('use', v),
       onSprint: (v: boolean) => this.input.setVirtual('sprint', v),
+      onPower: (kind) => this.usePower(kind),
       onFly: () => {
-        if (this.player.mode !== GameMode.Creative) return;
+        if (this.player.mode !== GameMode.Creative && !this.player.canFly) return;
         this.player.flying = !this.player.flying;
         if (this.player.flying) this.player.velocity.y = 0;
       },
@@ -1652,7 +1706,7 @@ export class Game {
           const y = this.groundHeight(x, z);
           // Un monde plat n'a que quelques couches : son sol est sous le niveau de
           // la mer, et l'écarter faisait apparaître le joueur en plein ciel.
-          if (y < 0 || (this.worldType !== 'flat' && y < SEA_LEVEL - 1)) continue;
+          if (y < 0 || (this.worldType !== 'flat' && this.worldType !== 'eggs' && y < SEA_LEVEL - 1)) continue;
           const surface = blockDef(this.world.getBlock(x, y, z)).key;
           if (surface === 'water' || surface === 'lava') continue;
           if (this.world.getBlock(x, y + 1, z) !== 0 || this.world.getBlock(x, y + 2, z) !== 0) continue;
@@ -1887,8 +1941,10 @@ export class Game {
     }
     const def = blockDef(hit.block);
     const held = this.inventory.selectedItem;
-    const info = breakInfo(hit.block, held);
-    if (!Number.isFinite(info.time)) return;
+    const base = breakInfo(hit.block, held);
+    if (!Number.isFinite(base.time)) return;
+    // Super force : on creuse cinq fois plus vite, et on récolte tout.
+    const info = this.ultimate ? { time: base.time / 5, harvest: true } : base;
 
     if (this.player.mode === GameMode.Creative) {
       this.destroyBlock(hit, true);
@@ -2136,6 +2192,12 @@ export class Game {
       const eye = this.player.eyePosition.clone();
       const dir = this.player.forward.clone().normalize();
       const aimed = this.pickMob(eye, dir, REACH_SURVIVAL);
+      // Mode « Vole un œuf » : acheter, voler, vendre.
+      if (aimed?.def.egg !== undefined && this.eggs && (!hit || aimed.position.distanceTo(eye) < hit.distance + 1)) {
+        this.useLocked = true;
+        this.eggs.interact(aimed);
+        return;
+      }
       // Quelqu'un pilote déjà, et il reste de la place : on monte en passager.
       if (aimed?.def.rideable && aimed.ridden && (aimed.def.seats ?? 1) > 1 && !this.passengerOf) {
         this.useLocked = true;
@@ -2164,6 +2226,7 @@ export class Game {
       if (key.startsWith('red_bed_')) { this.sleep(hit.x, hit.y, hit.z); return; }
       if (key.startsWith('oak_trapdoor_')) { this.toggleTrapdoor(hit.x, hit.y, hit.z); this.heldView.swing = 1; return; }
       if (this.useGadget(key, hit)) return;
+      if (this.eggs && this.eggs.useBlock(key, hit.x, hit.z)) return;
       // Aucune de ces interactions n'a eu lieu : l'appui reste disponible pour
       // poser un bloc, geste qui, lui, se répète.
       this.useLocked = false;
@@ -2765,6 +2828,8 @@ export class Game {
         this.audio.hurt();
       },
       onChest: (d, x, y, z, slots) => this.onNetChest(d, x, y, z, slots),
+      onBases: (bases) => { this.netEggState.bases = bases.slice(0, 8); if (this.eggs) this.eggs.bases = this.netEggState.bases; },
+      onAdmin: (until) => { this.netEggState.adminUntil = until; if (this.eggs) this.eggs.adminUntil = until; },
       onFlag: (k) => {
         if (k !== 'dragonSlain' || !this.save) return;
         this.save.meta.dragonSlain = true;
@@ -2782,8 +2847,9 @@ export class Game {
         const r = this.remotes.get(id);
         if (r) { this.hud.toast(`${r.name} a quitté la partie.`); this.removeRemote(id); }
       },
-      onPos: (id, x, y, z, yaw, _pitch, d) => {
+      onPos: (id, x, y, z, yaw, _pitch, d, pw) => {
         const r = this.remotes.get(id) ?? this.addRemote(id, 'Joueur');
+        r.powers = pw;
         r.target.set(x, y, z);
         r.yaw = yaw;
         r.dimension = d;
@@ -2818,6 +2884,10 @@ export class Game {
     this.lastSentPos = '';
     this.myNetId = w.you;
     if (w.flags?.dragonSlain && this.save) this.save.meta.dragonSlain = true;
+    // Le monde de l'invité n'existe pas encore : on garde bases et Admin Abuse
+    // pour le moment où le mode démarrera.
+    this.netEggState = { bases: w.bases?.slice(0, 8) ?? [], adminUntil: w.adminUntil ?? 0 };
+    if (this.eggs) { this.eggs.bases = this.netEggState.bases; this.eggs.adminUntil = this.netEggState.adminUntil; }
     // Nos créatures prennent un identifiant partagé et partent chez les autres.
     for (const m of this.mobs) { if (!m.uid) m.uid = newUid(); m.dimension = this.dimension; m.ownerId = w.you; m.lastSnapKey = ''; }
     for (const p of w.players) {
@@ -2953,6 +3023,7 @@ export class Game {
         else if (c.action === 'leash') { m.leashed = true; m.leashPost = null; this.hud.toast('Au bout de la laisse.'); }
         else if (c.action === 'tame') this.tryTame(m);
         else if (c.action === 'sit') this.toggleSit(m);
+        else if (c.action.startsWith('egg-')) this.eggs?.onOwned(m, c.action);
       }
     }
   }
@@ -3056,7 +3127,7 @@ export class Game {
   }
 
   /** Demande la créature d'un autre joueur au serveur avant d'agir dessus. */
-  private claimMob(m: Mob, action: 'mount' | 'leash' | 'tame' | 'sit'): void {
+  private claimMob(m: Mob, action: string): void {
     if (!this.net) return;
     if (m.ridden) { this.hud.toast('Quelqu’un est déjà dessus.', 'warn'); return; }
     this.pendingClaim = { uid: m.uid, action, at: this.elapsed };
@@ -3128,7 +3199,7 @@ export class Game {
     if (existing) { if (name !== 'Joueur') this.setRemoteName(existing, name); return existing; }
     const shirts = [0xd04a3a, 0x3ac85a, 0xc8a83a, 0x9a4ac8, 0x3ac8c0, 0xe07a2a, 0xe04a9a];
     const { group, limbs } = this.makeAvatar(shirts[id % shirts.length]);
-    const r: RemoteAvatar = { name, group, limbs, target: new Vector3(), yaw: 0, dimension: 'overworld', phase: 0, seen: false };
+    const r: RemoteAvatar = { name, powers: 0, group, limbs, target: new Vector3(), yaw: 0, dimension: 'overworld', phase: 0, seen: false };
     this.setRemoteName(r, name);
     group.visible = false;
     this.entityGroup.add(group);
@@ -3215,17 +3286,21 @@ export class Game {
       if (this.netPosTimer <= 0 && this.worldReady) {
         this.netPosTimer = 0.1;
         const p = this.player.position;
-        const key = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)},${this.player.yaw.toFixed(2)},${this.dimension}`;
+        const key = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)},${this.player.yaw.toFixed(2)},${this.dimension},${this.ultimate},${this.invisible}`;
         this.netPosAge += 0.1;
         if (key !== this.lastSentPos || this.netPosAge >= 2) {
           this.lastSentPos = key;
           this.netPosAge = 0;
-          net.sendPos(p.x, p.y, p.z, this.player.yaw, this.player.pitch, this.dimension);
+          net.sendPos(p.x, p.y, p.z, this.player.yaw, this.player.pitch, this.dimension, (this.ultimate ? 1 : 0) | (this.invisible ? 2 : 0));
         }
       }
     }
     for (const r of this.remotes.values()) {
-      r.group.visible = r.seen && r.dimension === this.dimension;
+      // Invisible grâce à l'armure ultime : seul son pseudo trahit sa présence… et encore.
+      r.group.visible = r.seen && r.dimension === this.dimension && (r.powers & 2) === 0;
+      let bulle = r.group.getObjectByName('bulle') as Mesh | undefined;
+      if ((r.powers & 1) && !bulle) { bulle = this.makeBubble(); r.group.add(bulle); }
+      if (bulle) bulle.visible = (r.powers & 1) !== 0;
       if (!r.group.visible) continue;
       const before = r.group.position.clone();
       r.group.position.lerp(r.target, Math.min(1, 12 * dt));
@@ -3273,6 +3348,150 @@ export class Game {
     if (key.startsWith('secret_')) { this.toggleSecret(hit.x, hit.y, hit.z); this.heldView.swing = 1; return true; }
     if (key.startsWith('lever_')) { this.pullLever(hit.x, hit.y, hit.z); this.heldView.swing = 1; return true; }
     return false;
+  }
+
+  // --- Mode « Vole un œuf » -------------------------------------------------------
+
+  private eggHost(): ConstructorParameters<typeof EggGame>[0] {
+    const game = this;
+    return {
+      get mobs() { return game.mobs; },
+      get playerPos() { return game.player.position; },
+      get sneaking() { return game.input.state.sneak; },
+      get meId() { return game.netActive ? game.myNetId : 1; },
+      get meName() { return game.netHello?.name ?? game.save?.meta.mpName ?? 'Moi'; },
+      get online() { return game.netActive; },
+      isSpawner: () => !this.netActive || ![...this.remotes.entries()].some(([id, r]) => r.seen && r.dimension === 'overworld' && id < this.myNetId),
+      playerPresent: (id) => (this.netActive ? id === this.myNetId || this.remotes.has(id) : id === 1),
+      playerName: (id) => this.remotes.get(id)?.name ?? 'Quelqu’un',
+      addMob: (kind, x, y, z) => this.addMob(kind, x, y, z),
+      claim: (m, action) => { if (!this.pendingClaim || this.pendingClaim.uid !== m.uid) this.claimMob(m, action); },
+      setBlock: (x, y, z, id) => this.setBlock(x, y, z, id),
+      getBlock: (x, y, z) => this.world.getBlock(x, y, z),
+      blockId: (key) => BLOCK_BY_KEY.get(key)?.id ?? 0,
+      toast: (text, kind, ms) => this.hud.toast(text, kind ?? 'info', ms ?? 3200),
+      sound: (kind) => { if (kind === 'coin') this.audio.craft(); else if (kind === 'alarm') this.audio.horn(); else this.audio.click(); },
+      sendBase: (i, op, until) => this.net?.base(i, op, until ?? 0),
+      sendAdmin: (until) => this.net?.admin(until),
+    };
+  }
+
+  private updateEggs(dt: number, active: boolean): void {
+    const e = this.eggs;
+    if (!e) return;
+    if (active && this.worldReady && this.dimension === 'overworld') e.update(dt);
+    this.eggHudTimer -= dt;
+    if (this.eggHudTimer > 0) return;
+    this.eggHudTimer = 0.25;
+    let text = e.hudText();
+    // L'œuf qu'on vise : son nom, son prix ou son revenu.
+    const aimed = this.pickMob(this.player.eyePosition.clone(), this.player.forward.clone().normalize(), 10);
+    if (aimed?.def.egg !== undefined) {
+      const z = eggZone(aimed);
+      const what = aimed.eggState === 0 ? `prix ${fmt(e.price(aimed))}` : aimed.eggState === 2 ? `+${fmt(e.incomeOf(aimed))}/s` : 'emporté';
+      text += `\n🥚 Œuf ${z.name}${aimed.giant ? ' GÉANT' : ''} · ${what}`;
+    }
+    this.hud.setEggs(this.dimension === 'overworld' ? text : null, e.adminActive);
+  }
+
+  /** ×2 vitesse pendant l'Admin Abuse du mode « Vole un œuf ». */
+  private adminSpeedMul(): number {
+    return this.eggs?.adminActive ? 2 : 1;
+  }
+
+  // --- Pouvoirs de l'armure ultime -------------------------------------------------
+
+  private makeBubble(): Mesh {
+    const m = new Mesh(
+      new SphereGeometry(1.35, 24, 16),
+      new MeshBasicMaterial({ color: 0xb080ff, transparent: true, opacity: 0.16, side: DoubleSide, depthWrite: false }),
+    );
+    m.name = 'bulle';
+    m.position.y = 0.95;
+    m.renderOrder = 5;
+    return m;
+  }
+
+  /** Armure complète portée ? Applique alors vol, vitesse et invincibilité. */
+  private updatePowers(dt: number): void {
+    if (this.powerCooldown > 0) this.powerCooldown -= dt;
+    const a = this.inventory.armor;
+    const full = ['helmet', 'chestplate', 'leggings', 'boots'].every((k, i) => a.get(i)?.item.key === `rainbow_${k}`);
+    if (full !== this.ultimate) {
+      this.ultimate = full;
+      if (full) this.hud.toast('🌈 Armure ultime ! Vol (double saut), super vitesse, super force, invincible. R : feu · G : glace · V : invisible.', 'info', 7000);
+      else { this.invisible = false; this.hud.toast('Armure ultime retirée : plus de pouvoirs.', 'info', 2500); }
+      this.hud.setPowers(full);
+    }
+    const p = this.player;
+    p.canFly = full;
+    p.invincible = full;
+    p.speedMul = (full ? 2.2 : 1) * this.adminSpeedMul();
+    if (full) {
+      // Invincible : ni noyade, ni faim.
+      p.stats.breath = p.stats.maxBreath;
+      p.stats.food = Math.max(p.stats.food, 18);
+    }
+    // Bulle anti-dégâts : visible autour de soi en vue extérieure, et comme un
+    // léger voile en vue subjective.
+    if (full && !this.bubble) { this.bubble = this.makeBubble(); this.scene.add(this.bubble); }
+    if (this.bubble) {
+      this.bubble.visible = full;
+      this.bubble.position.set(p.position.x, p.position.y + 0.95, p.position.z);
+      const hue = (this.elapsed * 0.15) % 1;
+      (this.bubble.material as MeshBasicMaterial).color.setHSL(hue, 0.8, 0.65);
+      (this.bubble.material as MeshBasicMaterial).opacity = p.cameraMode === 0 ? 0.07 : 0.16;
+    }
+  }
+
+  /** R, G, V (ou les boutons tactiles) : souffles et invisibilité. */
+  private usePower(kind: 'fire' | 'ice' | 'invis'): void {
+    if (!this.ultimate) { this.hud.toast('Il faut porter l’armure ultime arc-en-ciel complète.', 'warn', 2000); return; }
+    if (kind === 'invis') {
+      this.invisible = !this.invisible;
+      this.lastSentPos = '';
+      this.audio.chime();
+      this.hud.toast(this.invisible ? '👻 Invisible : les monstres ne te voient plus.' : 'Visible à nouveau.', 'info', 2000);
+      return;
+    }
+    if (this.powerCooldown > 0) return;
+    this.powerCooldown = 0.35;
+    const eye = this.player.eyePosition.clone();
+    const dir = this.player.forward.clone().normalize();
+    const fire = kind === 'fire';
+    const range = 16;
+    this.audio.gunshot('rocket');
+    // Le souffle : un jet de particules le long du regard.
+    if (this.settings.particles) {
+      for (let i = 1; i <= 10; i++) {
+        const q = eye.clone().addScaledVector(dir, i * 1.5);
+        this.particles.puff(q.x, q.y - 0.2, q.z, fire ? (i % 2 ? 0xff7a1a : 0xffd040) : (i % 2 ? 0x9adfff : 0xffffff), 3);
+      }
+    }
+    // Créatures prises dans le cône du souffle.
+    for (const m of this.mobs) {
+      if (m.dead || m === this.mount || m.def.machine || m.tamed) continue;
+      const to = m.position.clone().add(new Vector3(0, m.def.height / 2, 0)).sub(eye);
+      const d = to.length();
+      if (d > range || to.normalize().dot(dir) < 0.9) continue;
+      if (fire) m.burning = Math.max(m.burning, 6);
+      else m.frozen = 4;
+      this.damageMob(m, fire ? 5 : 3, eye, 2);
+    }
+    // Le feu fait fondre glace et neige ; la glace fige l'eau.
+    const hit = raycast(this.world, eye, dir, range, true);
+    if (hit) {
+      const R = 2;
+      for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+        if (dx * dx + dy * dy + dz * dz > R * R + 1) continue;
+        const x = hit.x + dx, y = hit.y + dy, z = hit.z + dz;
+        const id = this.world.getBlock(x, y, z);
+        if (fire && (id === B.ice || id === BLOCK_BY_KEY.get('packed_ice')?.id)) this.setBlock(x, y, z, B.water);
+        else if (fire && id === BLOCK_BY_KEY.get('snow_block')?.id) this.setBlock(x, y, z, 0);
+        else if (!fire && id === B.water) this.setBlock(x, y, z, B.ice);
+        else if (!fire && id === B.lava) this.setBlock(x, y, z, B.obsidian);
+      }
+    }
   }
 
   /** Une chance sur trois par friandise : l'animal devient le nôtre. */
@@ -4150,6 +4369,7 @@ export class Game {
 
   /** Blessure infligée à distance (balle, choc de véhicule) : recul depuis `from`. */
   private damageMob(m: Mob, damage: number, from: Vector3, knock: number): void {
+    if (m.def.egg !== undefined) return; // les œufs sont incassables
     if (m.puppet && this.net) {
       const dx = m.position.x - from.x, dz = m.position.z - from.z;
       const len = Math.hypot(dx, dz) || 1;
@@ -4178,6 +4398,7 @@ export class Game {
 
   private hitMob(m: Mob): void {
     const held = this.inventory.selectedStack;
+    if (m.def.egg !== undefined) return; // on ne casse pas un œuf, on le vole
 
     // Créature d'un autre joueur : le coup lui est transmis, il l'applique.
     if (m.puppet && this.net) {
@@ -4194,7 +4415,7 @@ export class Game {
         if (this.player.mode !== GameMode.Creative) this.inventory.damageSelected(1);
         return;
       }
-      this.net.hit(m.uid, held?.item.tool?.damage ?? 1, dx / len, dz / len);
+      this.net.hit(m.uid, (held?.item.tool?.damage ?? 1) * (this.ultimate ? 4 : 1), dx / len, dz / len);
       m.hurtFlash = 1;
       this.audio.mobHurt(m.kind);
       if (this.settings.particles) this.particles.puff(m.position.x, m.position.y + m.def.height * 0.6, m.position.z, 0xc03030, 4);
@@ -4228,7 +4449,8 @@ export class Game {
       return;
     }
 
-    const damage = held?.item.tool?.damage ?? 1;
+    // Super force de l'armure ultime : quatre fois plus fort.
+    const damage = (held?.item.tool?.damage ?? 1) * (this.ultimate ? 4 : 1);
     const killed = m.hurt(damage);
     this.audio.mobHurt(m.kind);
     if (this.settings.particles) this.particles.puff(m.position.x, m.position.y + m.def.height * 0.6, m.position.z, 0xc03030, 4);
@@ -4394,7 +4616,7 @@ export class Game {
       const near = this.nearestPlayer(m.position);
       // Un engin et une bête attachée appartiennent au joueur : ils ne
       // s'évaporent pas parce qu'il s'est éloigné. Le reste, si.
-      const permanent = m.def.machine === true || m.leashed || m.leashPost !== null || m.tamed;
+      const permanent = m.def.machine === true || m.leashed || m.leashPost !== null || m.tamed || m.def.egg !== undefined;
       if (m.dead || (near.dist > 110 && !m.def.orbit && !permanent)) {
         // Morte autrement que sous les coups du joueur — noyée, brûlée, tombée
         // dans le vide — la bête laisse quand même son butin.
@@ -4414,7 +4636,7 @@ export class Game {
       const target = m.leashed || m.tamed ? { pos: this.player.position, remote: 0 } : near;
       m.update(
         dt, this.world, target.pos,
-        target.remote === 0 ? this.player.mode === GameMode.Survival : this.save?.meta.mode !== GameMode.Creative,
+        target.remote === 0 ? this.player.mode === GameMode.Survival && !this.invisible : this.save?.meta.mode !== GameMode.Creative,
         dayFactor,
         (dmg) => {
           if (target.remote !== 0) { this.net?.hurt(target.remote, dmg); return; }
@@ -4492,6 +4714,7 @@ export class Game {
     if (this.mobs.length >= this.settings.maxMobs) return;
     if (this.player.mode === GameMode.Spectator) return;
     if (this.worldType === 'oneblock') return; // ici, tout sort du bloc
+    if (this.worldType === 'eggs') return; // ici, seuls les œufs défilent
     if (this.dimension !== 'overworld') { this.trySpawnDimensionMob(); return; }
 
     // Un village proche peuple d'abord ses propres habitants.
@@ -4697,6 +4920,7 @@ export class Game {
         post: m.leashPost ? [m.leashPost.x, m.leashPost.y, m.leashPost.z] : undefined,
         tamed: m.tamed || undefined,
         sitting: m.sitting || undefined,
+        egg: m.def.egg !== undefined ? [m.eggState, m.eggBase, m.eggSlot, +m.growth.toFixed(3), m.giant] : undefined,
       });
     }
     return out;
@@ -4714,6 +4938,11 @@ export class Game {
       if (e.post) m.leashPost = { x: e.post[0], y: e.post[1], z: e.post[2] };
       if (e.tamed) m.tamed = true;
       if (e.sitting) m.sitting = true;
+      if (e.egg) {
+        [m.eggState, m.eggBase, m.eggSlot, m.growth, m.giant] = e.egg;
+        // Un œuf qu'on portait en quittant : on le porte toujours.
+        if (m.eggState === 1) m.carrier = 1;
+      }
     }
   }
 
@@ -4871,7 +5100,7 @@ export class Game {
       if (p.cameraMode === 2) {
         this.camera.rotateY(Math.PI);
       }
-      this.playerModel.visible = true;
+      this.playerModel.visible = !this.invisible;
       this.playerModel.position.copy(p.position);
       // Le modèle regarde vers -Z, comme la caméra : son visage suit le regard.
       this.playerModel.rotation.y = p.yaw;
@@ -5144,6 +5373,7 @@ export class Game {
       mode: this.player.mode, selected: this.inventory.selected,
       main: this.inventory.main.serialize(), armor: this.inventory.armor.serialize(),
       spawn: [this.spawnPoint.x, this.spawnPoint.y, this.spawnPoint.z],
+      coins: this.eggs ? Math.floor(this.eggs.coins) : undefined,
     };
     this.save.meta.dimension = this.dimension;
     this.save.meta.returnPos = this.returnPos

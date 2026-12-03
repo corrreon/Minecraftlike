@@ -200,6 +200,37 @@ img {
 }
 .mp-players.show { display: block; }
 
+/* Pouvoirs de l'armure ultime, au-dessus de l'amas d'action. */
+.touch-powers {
+  position: absolute;
+  right: 16px;
+  bottom: 262px;
+  display: none;
+  gap: 8px;
+}
+.touch-powers.show { display: flex; }
+
+/* Mode « Vole un œuf » : pièces, base, Admin Abuse. */
+.eggs-hud {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(92vw, 640px);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 5px 12px;
+  background: rgba(8, 10, 16, .7);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  text-align: center;
+  pointer-events: none;
+  display: none;
+}
+.eggs-hud.show { display: block; }
+.eggs-hud.admin { box-shadow: 0 0 0 2px #ffd040, 0 0 18px #ffb020; }
+.touch-powers .touch-btn { position: static; width: 50px; height: 50px; font-size: 22px; }
+
 .held-name.show {
   opacity: 1;
 }

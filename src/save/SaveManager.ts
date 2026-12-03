@@ -32,7 +32,7 @@ export interface WorldMeta {
   /** Monde superplat, choisi à la création (ancien format, encore lu). */
   flat?: boolean;
   /** Type de monde : `normal`, `flat` ou `oneblock`. */
-  type?: 'normal' | 'flat' | 'oneblock';
+  type?: 'normal' | 'flat' | 'oneblock' | 'eggs';
   /** Mode « oneblock » : nombre de blocs cassés depuis le début. */
   oneblock?: number;
   /** Dimension où le joueur s'est déconnecté. */
@@ -73,6 +73,8 @@ export interface EntitySave {
   /** Animal de compagnie apprivoisé, et assis. */
   tamed?: boolean;
   sitting?: boolean;
+  /** Œuf : état, base, socle, croissance, géant. */
+  egg?: [number, number, number, number, boolean];
 }
 
 export interface PlayerSave {
@@ -91,6 +93,8 @@ export interface PlayerSave {
   main: (null | [number, number, number])[];
   armor: (null | [number, number, number])[];
   spawn: [number, number, number] | null;
+  /** Pièces du mode « Vole un œuf ». */
+  coins?: number;
 }
 
 function req<T>(r: IDBRequest<T>): Promise<T> {

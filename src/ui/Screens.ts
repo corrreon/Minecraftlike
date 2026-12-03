@@ -44,7 +44,7 @@ export interface ScreenContext {
   settings: Settings;
   applySettings(): void;
   listWorlds(): Promise<WorldMeta[]>;
-  createWorld(name: string, seed: string, mode: number, type: 'normal' | 'flat' | 'oneblock'): void;
+  createWorld(name: string, seed: string, mode: number, type: 'normal' | 'flat' | 'oneblock' | 'eggs'): void;
   playWorld(meta: WorldMeta): void;
   deleteWorld(id: string): Promise<void>;
   resume(): void;
@@ -236,6 +236,7 @@ export class Screens {
       ['normal', 'Normal — reliefs, biomes, grottes, villages'],
       ['flat', 'Superplat — sol uni, idéal pour bâtir'],
       ['oneblock', 'Oneblock — un seul bloc, à casser sans fin'],
+      ['eggs', 'Vole un œuf — tapis roulant, œufs, bases à défendre'],
     ] as const) {
       const o = el('option', undefined, typeSelect);
       o.value = v;
@@ -247,7 +248,7 @@ export class Screens {
         nameInput.value.trim() || 'Nouveau monde',
         seedInput.value.trim(),
         Number(modeSelect.value),
-        typeSelect.value as 'normal' | 'flat' | 'oneblock',
+        typeSelect.value as 'normal' | 'flat' | 'oneblock' | 'eggs',
       );
     });
     this.button(p, 'Retour', '', () => this.show('menu'));

@@ -178,6 +178,21 @@ function toolIcon(def: ItemDef): string {
   return finish(canvas, data);
 }
 
+function rainbowize(data: ImageData): void {
+  const bands = [0xe03030, 0xf08020, 0xf0d020, 0x40c040, 0x30b0e0, 0x3050d0, 0x9040c0];
+  for (let y = 0; y < SIZE; y++) {
+    const c = bands[Math.floor((y / SIZE) * bands.length)];
+    for (let x = 0; x < SIZE; x++) {
+      const i = (y * SIZE + x) * 4;
+      if (data.data[i + 3] === 0) continue;
+      const shade = (data.data[i] + data.data[i + 1] + data.data[i + 2]) / (3 * 210);
+      data.data[i] = Math.min(255, ((c >> 16) & 255) * shade);
+      data.data[i + 1] = Math.min(255, ((c >> 8) & 255) * shade);
+      data.data[i + 2] = Math.min(255, (c & 255) * shade);
+    }
+  }
+}
+
 function armorIcon(def: ItemDef): string {
   const { canvas, data, put } = newCanvas();
   const c = def.color;
@@ -206,6 +221,8 @@ function armorIcon(def: ItemDef): string {
       rect(put, 8, 11, 6, 3, c, 0.75);
       break;
   }
+  // L'armure ultime porte les couleurs de l'arc-en-ciel, une bande par rangée.
+  if (def.key.startsWith('rainbow_')) rainbowize(data);
   return finish(canvas, data);
 }
 
