@@ -142,6 +142,10 @@ Un type de monde à choisir à la création, sur le modèle du jeu Roblox
   lance à la poursuite du voleur : s'il le touche, l'œuf retourne au nid. Il
   abandonne au bout de 18 secondes ou quand on entre dans une base. Porter un
   œuf ralentit, et au bout de 90 secondes il rentre au nid.
+- **Retrouver sa base** : un panneau vert « TA BASE » et une colonne de
+  lumière verte la signalent de loin ; les autres bases affichent le nom de
+  leur propriétaire. Avec un œuf en main, le bandeau montre une flèche et la
+  distance jusqu'à l'entrée de sa base.
 - **Le coup de batte** : clic gauche sur l'œuf qu'un autre joueur porte (une
   fois toutes les 8 secondes) : il tombe par terre, et le premier qui le
   ramasse l'emporte. Pas de coup dans les bases.

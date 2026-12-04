@@ -70,6 +70,7 @@ import { Screens, type FurnaceState, type MultiInfo } from '../ui/Screens';
 import { buildIcons } from '../ui/icons';
 import { mulberry32 } from '../world/noise';
 import { EggGame, fmt } from '../eggs/EggGame';
+import { BASES, GROUND as EGG_GROUND } from '../eggs/layout';
 import { MULTI_URL, NetSession, inviteLink, newRoomCode, parseRoomCode, type Edit, type HelloOptions, type Slot, type Snap, type Welcome } from '../net/Multiplayer';
 
 /** Avatar d'un autre joueur de la partie. */
@@ -199,6 +200,9 @@ export class Game {
   /** Mode « Vole un œuf » (monde de ce type uniquement). */
   private eggs: EggGame | null = null;
   private eggHudTimer = 0;
+  /** Panneaux au-dessus des bases, et colonne de lumière sur la nôtre. */
+  private baseSigns: { sprite: Sprite; text: string }[] = [];
+  private homeBeam: Mesh | null = null;
   /** Bases et Admin Abuse reçus du serveur (même avant que le mode démarre). */
   private netEggState: { bases: (import('../net/Multiplayer').BaseInfo)[]; adminUntil: number } = { bases: [], adminUntil: 0 };
   private entSendTimer = 0;
@@ -834,6 +838,7 @@ export class Game {
   private teardownWorld(): void {
     this.sessionReady = false;
     this.eggs = null;
+    this.clearBaseSigns();
     this.hud.setEggs(null);
     if (this.chunks) {
       this.chunks.dispose();
@@ -3359,6 +3364,7 @@ export class Game {
       get playerPos() { return game.player.position; },
       get playerVel() { return game.player.velocity; },
       get playerDead() { return game.player.dead; },
+      get playerYaw() { return game.player.yaw; },
       get sneaking() { return game.input.state.sneak; },
       get creative() { return game.player.mode === 1; },
       get meId() { return game.netActive ? game.myNetId : 1; },
@@ -3403,6 +3409,57 @@ export class Game {
     const what = aimed ? e.describe(aimed) : '';
     if (what) text += `\n${what}`;
     this.hud.setEggs(this.dimension === 'overworld' ? text : null, e.adminActive);
+    this.updateBaseSigns(e);
+  }
+
+  /**
+   * Repères des bases : un panneau au-dessus de chacune (« TA BASE », le nom
+   * du propriétaire, ou « libre ») et une colonne de lumière verte sur la
+   * nôtre, visible de tout le couloir.
+   */
+  private updateBaseSigns(e: EggGame): void {
+    const mine = e.myBase;
+    BASES.forEach((b, i) => {
+      const owner = e.bases[i]?.name;
+      const text = i === mine ? `🏠 TA BASE (n° ${i + 1})` : owner ? `Base de ${owner}` : `Base ${i + 1} · libre`;
+      let sign = this.baseSigns[i];
+      if (sign && sign.text === text) return;
+      if (sign) { this.scene.remove(sign.sprite); sign.sprite.material.map?.dispose(); sign.sprite.material.dispose(); }
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 96;
+      const g = c.getContext('2d')!;
+      g.font = 'bold 52px sans-serif';
+      const w = Math.min(500, g.measureText(text).width + 40);
+      g.fillStyle = i === mine ? 'rgba(20,140,50,0.85)' : 'rgba(0,0,0,0.55)';
+      g.fillRect((512 - w) / 2, 6, w, 84);
+      g.fillStyle = '#fff';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(text, 256, 50);
+      const sprite = new Sprite(new SpriteMaterial({ map: new CanvasTexture(c), depthTest: i !== mine, transparent: true }));
+      sprite.scale.set(8, 1.5, 1);
+      sprite.position.set(b.cx + 0.5, EGG_GROUND + 7, b.cz + 0.5);
+      sprite.renderOrder = 10;
+      this.scene.add(sprite);
+      sign = { sprite, text };
+      this.baseSigns[i] = sign;
+    });
+    if (!this.homeBeam) {
+      this.homeBeam = new Mesh(
+        new BoxGeometry(1.2, 80, 1.2),
+        new MeshBasicMaterial({ color: 0x40ff70, transparent: true, opacity: 0.35, depthWrite: false }),
+      );
+      this.scene.add(this.homeBeam);
+    }
+    const b = BASES[mine];
+    this.homeBeam.visible = !!b && this.dimension === 'overworld';
+    if (b) this.homeBeam.position.set(b.cx + 0.5, EGG_GROUND + 48, b.cz + 0.5);
+  }
+
+  private clearBaseSigns(): void {
+    for (const s of this.baseSigns) { this.scene.remove(s.sprite); s.sprite.material.map?.dispose(); s.sprite.material.dispose(); }
+    this.baseSigns = [];
+    if (this.homeBeam) { this.scene.remove(this.homeBeam); this.homeBeam.geometry.dispose(); (this.homeBeam.material as Material).dispose(); this.homeBeam = null; }
   }
 
   /** Mode « Vole un œuf » : la vitesse entraînée, ralentie par l'œuf porté. */

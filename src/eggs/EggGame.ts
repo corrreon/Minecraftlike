@@ -27,7 +27,7 @@ import type { BaseInfo } from '../net/Multiplayer';
 import {
   ADMIN_TREAD_GAIN, BASES, BASE_LEVELS, CARRY_MUL, GROUND, MUTATIONS, NESTS_PER_ZONE, NEST_COUNT,
   RARITIES, SIZES, SPECIES, TREAD_LEVELS, ZONES, baseAt, eggIndex, eggKind, eggParts, gateZ, guardianHome,
-  guardianSpeed, nestPos, pedestals, petKind, rarityWeights, speedMul, totemPos, zoneAt, zoneMult,
+  entrance, guardianSpeed, nestPos, pedestals, petKind, rarityWeights, speedMul, totemPos, zoneAt, zoneMult,
   type EggZone, type Rarity,
 } from './layout';
 
@@ -36,6 +36,8 @@ export interface EggHost {
   readonly playerPos: Vector3;
   readonly playerVel: Vector3;
   readonly playerDead: boolean;
+  /** Cap du joueur (il regarde vers (-sin, -cos)). */
+  readonly playerYaw: number;
   readonly sneaking: boolean;
   /** Mode créatif (l'administrateur visite) : les portes de vitesse le laissent passer. */
   readonly creative: boolean;
@@ -400,7 +402,9 @@ export class EggGame {
           }
         }
         const mine = this.myBase;
-        if (mine >= 0 && baseAt(h.playerPos.x, h.playerPos.z) === mine) this.deposit(m, mine);
+        const here = baseAt(h.playerPos.x, h.playerPos.z);
+        if (mine >= 0 && here === mine) this.deposit(m, mine);
+        else if (here >= 0) this.say('erreur', `Ce n’est pas ta base ! La tienne est la n° ${mine + 1}, sous la colonne de lumière verte : suis la flèche en haut de l’écran.`, 'warn', 4000);
         return;
       }
       case 2: {
@@ -756,6 +760,26 @@ export class EggGame {
     }
   }
 
+  /** Flèche vers l'entrée de sa base, dans le sens où l'on regarde. */
+  wayHome(): string | null {
+    const b = BASES[this.myBase];
+    if (!b) return null;
+    const p = this.host.playerPos;
+    const door = entrance(b);
+    const tx = (door.x0 + door.x1) / 2 + 0.5, tz = door.z + 0.5 + b.door * 2;
+    const inside = baseAt(p.x, p.z) === this.myBase;
+    if (inside) return null;
+    const dx = tx - p.x, dz = tz - p.z;
+    const dist = Math.hypot(dx, dz);
+    // Angle de la cible par rapport au regard (sens horaire, vu de dessus).
+    const yaw = this.host.playerYaw;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const ang = Math.atan2(fx * dz - fz * dx, fx * dx + fz * dz);
+    const arrows = ['⬆️', '↗️', '➡️', '↘️', '⬇️', '↙️', '⬅️', '↖️'];
+    const i = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+    return `🏠 Ta base (n° ${this.myBase + 1}) : ${arrows[i]} ${Math.round(dist)} blocs`;
+  }
+
   /** Lignes du bandeau : pièces, vitesse, base, objectif, Admin Abuse. */
   hudText(): string {
     const lines = [`💰 ${fmt(this.coins)} pièces  ·  +${fmt(this.income)}/s`];
@@ -766,6 +790,8 @@ export class EggGame {
     if (carried) {
       const left = Math.max(0, CARRY_TIMEOUT - (Date.now() - (this.since.get(carried.uid) ?? Date.now())) / 1000);
       lines.push(`🥚 ${capital(eggName(carried))} : ramène-le à ta base ! (${Math.ceil(left)} s)`);
+      const way = this.wayHome();
+      if (way) lines.push(way);
       if (this.chasedBy) lines.push(`⚠ ${capital(this.chasedBy)} te poursuit !`);
     } else if (mine < 0) {
       lines.push('Objectif : prends une base (clic droit sur un totem libre)');
