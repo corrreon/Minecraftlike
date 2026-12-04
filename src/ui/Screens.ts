@@ -236,7 +236,7 @@ export class Screens {
       ['normal', 'Normal — reliefs, biomes, grottes, villages'],
       ['flat', 'Superplat — sol uni, idéal pour bâtir'],
       ['oneblock', 'Oneblock — un seul bloc, à casser sans fin'],
-      ['eggs', 'Vole un œuf — tapis roulant, œufs, bases à défendre'],
+      ['eggs', 'Vole un œuf — nids, gardiens, familiers, tapis de vitesse'],
     ] as const) {
       const o = el('option', undefined, typeSelect);
       o.value = v;

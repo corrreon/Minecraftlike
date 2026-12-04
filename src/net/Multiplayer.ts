@@ -54,12 +54,14 @@ export interface Snap {
   lp?: [number, number, number];
   /** Propriétaire (rempli par le serveur). */
   o?: number;
-  /** Œufs : état (0 tapis, 1 porté, 2 sur socle), base, socle, croissance, porteur. */
+  /** Œufs : état (0 nid, 1 porté, 2 incubation, 3 familier, 4 tombé), base, emplacement, incubation, porteur. */
   es?: number;
   eb?: number;
   ep?: number;
   eg?: number;
   ec?: number;
+  /** Taille + 3 × mutation. */
+  em?: number;
 }
 
 export type Slot = [number, number, number] | null;

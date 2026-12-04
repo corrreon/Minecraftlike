@@ -15,7 +15,10 @@
 
 import { CHUNK_X, CHUNK_Z, WORLD_HEIGHT, SEA_LEVEL, voxelIndex } from '../core/constants';
 import { B, blockId } from './blocks';
-import { ADMIN_BELT_X, BASES, BASE_HALF, BELT_X, BELT_Z0, BELT_Z1, GROUND, entrance, pedestals, totemPos, zoneAt } from '../eggs/layout';
+import {
+  ADMIN_TREAD, BASES, BASE_HALF, GROUND, HALF_W, NEST_COUNT, ZONE_Z0, ZONE_Z1,
+  entrance, gateZ, nestPos, pedestals, totemPos, treadmill, zoneAt,
+} from '../eggs/layout';
 import { Biome, biomeDef, pickBiome, type TreeKind } from './biomes';
 import { Simplex, fbm2, fbm3, ridged2, mulberry32, hash3, clamp, spline, lerp } from './noise';
 import { emitStructures, villagesNear, type Anchor, type LootKind, type StructCtx, type StructRealm } from './structures';
@@ -361,7 +364,7 @@ export class TerrainGenerator {
     const id = (k: string) => blockId(k);
     const K = {
       conveyor: id('conveyor'), admin: id('admin_conveyor'), smooth: id('smooth_stone'), bricks: id('stone_bricks'),
-      pedestal: id('egg_pedestal'), totem: id('base_totem'), lock: id('base_lock'), glow: id('glowstone'),
+      pedestal: id('egg_pedestal'), totem: id('base_totem'), glow: id('glowstone'), gold: id('gold_block'),
       oakLog: id('oak_log'), oakLeaves: id('oak_leaves'), water: id('water'), sand: id('sand'), cactus: id('cactus'),
       jungleLog: id('jungle_log'), jungleLeaves: id('jungle_leaves'), snow: id('snow_block'), ice: id('ice'),
       netherrack: id('netherrack'), magma: id('magma_block'), lava: id('lava'), prismarine: id('prismarine'),
@@ -375,37 +378,74 @@ export class TerrainGenerator {
       blocks[voxelIndex(lx, y, lz)] = b;
       if (y > heightmap[lx + lz * CHUNK_X] && b !== 0) heightmap[lx + lz * CHUNK_X] = y;
     };
+    const put = (x: number, y: number, z: number, blk: number) => {
+      const lx = x - ox, lz = z - oz;
+      if (lx >= 0 && lx < CHUNK_X && lz >= 0 && lz < CHUNK_Z) set(lx, y, lz, blk);
+    };
     // Élément de décor tiré au sort par colonne, de façon reproductible.
     const pick = (x: number, z: number, salt: number) => {
       const h = Math.imul(x * 73856093 ^ z * 19349663 ^ salt * 83492791 ^ this.seed, 2654435761) >>> 0;
       return (h % 1000) / 1000;
     };
+    // Nids : on garde leurs abords dégagés.
+    const nearNest = (x: number, z: number) => {
+      for (let n = 0; n < NEST_COUNT; n++) {
+        const [nx, nz] = nestPos(n);
+        if (Math.abs(x - nx) <= 2 && Math.abs(z - nz) <= 2) return true;
+      }
+      return false;
+    };
 
     for (let lz = 0; lz < CHUNK_Z; lz++) {
       for (let lx = 0; lx < CHUNK_X; lx++) {
         const x = ox + lx, z = oz + lz;
-        const zone = zoneAt(z);
-        if (zone >= 0 && Math.abs(x) <= 12) {
-          // Les tapis, et une allée de pierre polie de chaque côté.
-          if (x === BELT_X) { set(lx, GROUND, lz, K.conveyor); continue; }
-          if (x === ADMIN_BELT_X) { set(lx, GROUND, lz, K.admin); continue; }
-          if (x === BELT_X - 1 || x === BELT_X + 1 || x === BELT_X + 2 || x === ADMIN_BELT_X + 1) { set(lx, GROUND, lz, K.smooth); continue; }
-          // Lampadaires au bord de l'allée, à chaque entrée de zone.
-          if ((x === BELT_X - 2 || x === ADMIN_BELT_X + 2) && (z - BELT_Z0) % 21 === 0) {
-            set(lx, GROUND + 1, lz, K.bricks); set(lx, GROUND + 2, lz, K.bricks); set(lx, GROUND + 3, lz, K.glow);
+        // Le couloir des zones, fermé de murs, et le chemin qui y mène.
+        if (z >= ZONE_Z0 && z < ZONE_Z1 && Math.abs(x) <= HALF_W + 1) {
+          const zone = zoneAt(z, x);
+          if (Math.abs(x) === HALF_W + 1) {
+            for (let y = GROUND + 1; y <= GROUND + 3; y++) set(lx, y, lz, K.bricks);
             continue;
           }
-          this.decorateZone(zone, x, z, lx, lz, set, pick, K);
+          // Porte de vitesse : un seuil doré et deux piliers lumineux.
+          if (z === gateZ(zone)) {
+            set(lx, GROUND, lz, K.gold);
+            if (Math.abs(x) === HALF_W) { for (let y = GROUND + 1; y <= GROUND + 4; y++) set(lx, y, lz, K.bricks); set(lx, GROUND + 5, lz, K.glow); }
+            continue;
+          }
+          // Le chemin du milieu, pour courir.
+          if (Math.abs(x) <= 1 && !nearNest(x, z)) { set(lx, GROUND, lz, zone === 6 ? K.darkPrismarine : K.smooth); continue; }
+          if (nearNest(x, z)) { this.decorateZone(zone, x, z, lx, lz, set, () => 0.5, K, true); continue; }
+          this.decorateZone(zone, x, z, lx, lz, set, pick, K, false);
           continue;
         }
-        // Panneau de départ et d'arrivée du tapis.
-        if ((z === BELT_Z0 - 1 || z === BELT_Z1 + 1) && (x === BELT_X || x === ADMIN_BELT_X)) {
-          for (let y = GROUND + 1; y <= GROUND + 2; y++) set(lx, y, lz, K.bricks);
+        if (z === ZONE_Z1 && Math.abs(x) <= HALF_W + 1) {
+          for (let y = GROUND + 1; y <= GROUND + 3; y++) set(lx, y, lz, K.bricks);
+          continue;
         }
+        // Allée entre les bases et le couloir.
+        if (Math.abs(x) <= 2 && z > -17 && z < ZONE_Z0) set(lx, GROUND, lz, K.smooth);
+        // Avenue des bases.
+        if (z >= -31 && z <= -17 && Math.abs(x) <= 52) set(lx, GROUND, lz, K.smooth);
       }
     }
 
-    // Enclos : plate-forme, muret percé d'une entrée côté tapis, socles et totem.
+    // Nids : un socle cerné de terre, l'œuf posé dessus.
+    for (let n = 0; n < NEST_COUNT; n++) {
+      const [nx, nz] = nestPos(n);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) put(nx + dx, GROUND, nz + dz, K.coarse);
+      put(nx, GROUND + 1, nz, K.pedestal);
+    }
+
+    // Tapis administratif, sur la place, et ses deux lampadaires.
+    for (let x = ADMIN_TREAD.x0; x <= ADMIN_TREAD.x1; x++) {
+      for (let z = ADMIN_TREAD.z0; z <= ADMIN_TREAD.z1; z++) put(x, GROUND, z, K.admin);
+    }
+    for (const x of [ADMIN_TREAD.x0 - 2, ADMIN_TREAD.x1 + 2]) {
+      put(x, GROUND + 1, ADMIN_TREAD.z1, K.bricks); put(x, GROUND + 2, ADMIN_TREAD.z1, K.bricks); put(x, GROUND + 3, ADMIN_TREAD.z1, K.glow);
+    }
+
+    // Bases : plate-forme, muret percé d'une entrée côté avenue, socles,
+    // tapis d'entraînement et totem.
     for (const b of BASES) {
       const door = entrance(b);
       for (let x = b.cx - BASE_HALF; x <= b.cx + BASE_HALF; x++) {
@@ -415,15 +455,13 @@ export class TerrainGenerator {
           set(lx, GROUND, lz, K.smooth);
           for (let y = GROUND + 1; y <= GROUND + 6; y++) blocks[voxelIndex(lx, y, lz)] = 0;
           const edge = Math.abs(x - b.cx) === BASE_HALF || Math.abs(z - b.cz) === BASE_HALF;
-          const isDoor = x === door.x && z >= door.z0 && z <= door.z1;
+          const isDoor = z === door.z && x >= door.x0 && x <= door.x1;
           if (edge && !isDoor) { set(lx, GROUND + 1, lz, K.bricks); set(lx, GROUND + 2, lz, K.bricks); }
         }
       }
-      const put = (x: number, y: number, z: number, blk: number) => {
-        const lx = x - ox, lz = z - oz;
-        if (lx >= 0 && lx < CHUNK_X && lz >= 0 && lz < CHUNK_Z) set(lx, y, lz, blk);
-      };
       for (const [px, pz] of pedestals(b)) put(px, GROUND + 1, pz, K.pedestal);
+      const t = treadmill(b);
+      for (let z = t.z0; z <= t.z1; z++) put(t.x, GROUND, z, K.conveyor);
       const [tx, tz] = totemPos(b);
       put(tx, GROUND + 1, tz, K.totem);
     }
@@ -436,9 +474,11 @@ export class TerrainGenerator {
     set: (lx: number, y: number, lz: number, b: number) => void,
     pick: (x: number, z: number, salt: number) => number,
     K: Record<string, number>,
+    clear: boolean,
   ): void {
     const G = GROUND;
-    const r = pick(x, z, zone);
+    // Abords d'un nid : le sol de la zone, sans arbre ni eau.
+    const r = clear ? 0.5 : pick(x, z, zone);
     // Centre d'arbre (ou de pilier) proche : ses feuilles débordent sur les colonnes voisines.
     const near = (salt: number, p: number) => {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
@@ -453,7 +493,7 @@ export class TerrainGenerator {
         else if (near(zone, 0.06)) { set(lx, G + 4, lz, K.oakLeaves); set(lx, G + 3, lz, K.oakLeaves); }
         break;
       case 1: // lac
-        if (r < 0.55) { set(lx, G, lz, K.water); set(lx, G - 1, lz, K.water); } else set(lx, G, lz, K.sand);
+        if (r < 0.35 && Math.abs(x) > 3) { set(lx, G, lz, K.water); set(lx, G - 1, lz, K.water); } else set(lx, G, lz, K.sand);
         break;
       case 2: // désert
         set(lx, G, lz, K.sand); set(lx, G - 1, lz, K.sand);
@@ -463,7 +503,7 @@ export class TerrainGenerator {
         set(lx, G, lz, K.grass);
         if (r < 0.08) { for (let y = 1; y <= 6; y++) set(lx, G + y, lz, K.jungleLog); set(lx, G + 7, lz, K.jungleLeaves); }
         else if (near(zone, 0.08)) { for (let y = 5; y <= 6; y++) set(lx, G + y, lz, K.jungleLeaves); }
-        else if (r < 0.3) set(lx, G + 1, lz, K.jungleLeaves);
+        else if (r < 0.14) set(lx, G + 1, lz, K.jungleLeaves);
         break;
       case 4: // neige
         set(lx, G, lz, r < 0.25 ? K.ice : K.snow);
@@ -471,12 +511,12 @@ export class TerrainGenerator {
         break;
       case 5: // volcan
         set(lx, G, lz, r < 0.2 ? K.magma : K.netherrack);
-        if (r > 0.88) set(lx, G, lz, K.lava);
+        if (r > 0.93 && Math.abs(x) > 5) set(lx, G, lz, K.lava);
         if (r > 0.5 && r < 0.53) { set(lx, G + 1, lz, K.netherrack); set(lx, G + 2, lz, K.magma); }
         break;
       case 6: // donjon océan
         set(lx, G, lz, (x + z) % 2 === 0 ? K.prismarine : K.darkPrismarine);
-        if (Math.abs(x) % 4 === 0 && z % 4 === 0) { for (let y = 1; y <= 3; y++) set(lx, G + y, lz, K.darkPrismarine); set(lx, G + 4, lz, K.seaLantern); }
+        if (!clear && Math.abs(x) % 4 === 0 && z % 4 === 0 && Math.abs(x) > 2) { for (let y = 1; y <= 3; y++) set(lx, G + y, lz, K.darkPrismarine); set(lx, G + 4, lz, K.seaLantern); }
         else if (r < 0.15) set(lx, G, lz, K.water);
         break;
       case 7: // préhistorique

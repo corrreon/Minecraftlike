@@ -589,8 +589,8 @@ function cleanSnap(raw: unknown): Record<string, unknown> | null {
   const x = num(r.x), y = num(r.y), z = num(r.z);
   if (x === null || y === null || z === null || Math.abs(x) > 3e7 || Math.abs(z) > 3e7 || y < -64 || y > 512) return null;
   const s: Record<string, unknown> = { u: r.u, k: r.k, d: dim(r.d), x, y, z };
-  // Champs des œufs : état, base, socle, croissance, porteur.
-  for (const f of ['yw', 'h', 'f', 'a', 'ty', 'p', 'r', 'es', 'eb', 'ep', 'eg', 'ec']) {
+  // Champs des œufs : état, base, emplacement, incubation, porteur, taille et mutation.
+  for (const f of ['yw', 'h', 'f', 'a', 'ty', 'p', 'r', 'es', 'eb', 'ep', 'eg', 'ec', 'em']) {
     const v = num(r[f]);
     if (v !== null) s[f] = v;
   }

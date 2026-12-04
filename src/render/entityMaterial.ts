@@ -43,6 +43,7 @@ uniform vec3 uSunDir;
 uniform float uDayFactor;
 uniform int uUnderwater;
 uniform float uFlash;
+uniform vec3 uFlashColor;
 uniform float uOpacity;
 uniform sampler2D uShadowMap;
 uniform float uShadowStrength;
@@ -77,7 +78,7 @@ void main() {
   float shadow = sunVisibility();
   shade *= 0.92 + 0.18 * max(dot(n, uSunDir), 0.0) * uDayFactor * shadow;
   vec3 color = vTint * uLight * shade * mix(0.55, 1.0, shadow);
-  color = mix(color, vec3(1.0, 0.35, 0.3), uFlash);
+  color = mix(color, uFlashColor, uFlash);
 
   vec3 viewDir = normalize(vWorld - uCameraPos);
   vec3 fogCol = mix(uFogColor, uFogSky, smoothstep(-0.15, 0.35, viewDir.y));
@@ -103,6 +104,8 @@ export function createEntityMaterial(env: EnvUniforms): ShaderMaterial {
       uDayFactor: env.uDayFactor,
       uUnderwater: env.uUnderwater,
       uFlash: { value: 0 },
+      // Rouge de blessure ; les œufs et familiers brillent de leur couleur.
+      uFlashColor: { value: new Color(1, 0.35, 0.3) },
       uOpacity: { value: 1 },
       uShadowMap: env.uShadowMap,
       uShadowMatrix: env.uShadowMatrix,

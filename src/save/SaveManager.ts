@@ -74,7 +74,7 @@ export interface EntitySave {
   tamed?: boolean;
   sitting?: boolean;
   /** Œuf : état, base, socle, croissance, géant. */
-  egg?: [number, number, number, number, boolean];
+  egg?: [number, number, number, number, number | boolean, number?];
 }
 
 export interface PlayerSave {
@@ -95,6 +95,8 @@ export interface PlayerSave {
   spawn: [number, number, number] | null;
   /** Pièces du mode « Vole un œuf ». */
   coins?: number;
+  /** Progression du mode « Vole un œuf » : vitesse, niveaux, espèces découvertes. */
+  eggs?: { coins: number; speed: number; tread: number; base: number; index: number[] };
 }
 
 function req<T>(r: IDBRequest<T>): Promise<T> {

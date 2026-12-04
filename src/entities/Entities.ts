@@ -25,7 +25,7 @@ import type { World } from '../world/World';
 import { moveBox, type Box } from '../player/physics';
 import { mulberry32 } from '../world/noise';
 import type { Snap } from '../net/Multiplayer';
-import { RARITIES, ZONES, eggIndex, eggKind } from '../eggs/layout';
+import { MUTATIONS, RARITIES, SIZES, ZONES, eggIndex, eggKind, petKind } from '../eggs/layout';
 
 export type MobKind =
   | 'pig' | 'cow' | 'sheep' | 'chicken' | 'horse'
@@ -36,7 +36,9 @@ export type MobKind =
   | 'fighter_jet' | 'helicopter' | 'airbus' | 'mutant_zombie'
   | 'rowboat' | 'speedboat' | 'motorbike' | 'bicycle' | 'tandem' | 'scooter' | 'quad'
   | 'dog' | 'cat'
-  | `egg_${string}`;
+  | `egg_${string}`
+  | `pet_${string}`
+  | `guardian_${string}`;
 
 interface MobPart {
   name: string;
@@ -79,8 +81,12 @@ interface MobTraits {
   seats?: number;
   /** Animal de compagnie : on l'apprivoise avec cette friandise. */
   treat?: string;
-  /** Œuf du mode « Vole un œuf » : rang de sa zone (9 = arc-en-ciel). */
+  /** Œuf (ou familier) du mode « Vole un œuf » : son numéro, zone × 9 + rareté. */
   egg?: number;
+  /** Familier éclos : il rapporte des pièces sur son emplacement. */
+  pet?: boolean;
+  /** Gardien d'une zone du mode « Vole un œuf » : le numéro de la zone. */
+  guardian?: number;
   /** Engin (avion, voiture, tank) : ni IA, ni errance, ni disparition au loin. */
   machine?: boolean;
   /**
@@ -825,6 +831,224 @@ ZONES.forEach((z, zi) => RARITIES.forEach((r, ri) => {
   (MOBS as Record<string, MobDef>)[eggKind(n)] = M(`Œuf ${r.name} ${z.name}`, false, 1000, 0, 0.7, 1.0, 0, 0, 0, [], parts, { egg: n });
 }));
 
+/** Familier qui sort de l'œuf de chaque zone. */
+export const PET_SPECIES = ['Renard', 'Canard', 'Lézard', 'Singe', 'Pingouin', 'Dragonnet', 'Axolotl', 'Mini-dino', 'Alien'];
+
+// Familiers : un petit corps aux couleurs de la zone, une silhouette par
+// espèce, et des ornements de la couleur de la rareté.
+ZONES.forEach((z, zi) => RARITIES.forEach((r, ri) => {
+  const c = z.shell;
+  const dark = zi === 8 ? 0x8060ff : 0x202020;
+  const parts: MobPart[] = [
+    { name: 'body', size: [0.6, 0.45, 0.75], offset: [0, 0.45, 0], color: c },
+    { name: 'ventre', size: [0.5, 0.08, 0.6], offset: [0, 0.22, 0], color: r.spots },
+    { name: 'head', size: [0.5, 0.45, 0.45], offset: [0, 0.85, -0.4], color: c, anim: 'head' },
+    { name: 'eyeL', size: [0.09, 0.11, 0.04], offset: [-0.12, 0.9, -0.63], color: dark, anim: 'head' },
+    { name: 'eyeR', size: [0.09, 0.11, 0.04], offset: [0.12, 0.9, -0.63], color: dark, anim: 'head' },
+    { name: 'l1', size: [0.14, 0.25, 0.14], offset: [-0.18, 0.125, -0.25], color: c, anim: 'legFL' },
+    { name: 'l2', size: [0.14, 0.25, 0.14], offset: [0.18, 0.125, -0.25], color: c, anim: 'legFR' },
+    { name: 'l3', size: [0.14, 0.25, 0.14], offset: [-0.18, 0.125, 0.25], color: c, anim: 'legBL' },
+    { name: 'l4', size: [0.14, 0.25, 0.14], offset: [0.18, 0.125, 0.25], color: c, anim: 'legBR' },
+  ];
+  const add = (name: string, size: [number, number, number], offset: [number, number, number], color: number, anim?: MobPart['anim']) =>
+    parts.push({ name, size, offset, color, anim });
+  switch (zi) {
+    case 0: // renard
+      add('oreilleL', [0.12, 0.2, 0.08], [-0.15, 1.17, -0.4], c, 'head');
+      add('oreilleR', [0.12, 0.2, 0.08], [0.15, 1.17, -0.4], c, 'head');
+      add('museau', [0.2, 0.14, 0.14], [0, 0.78, -0.68], 0xffffff, 'head');
+      add('queue', [0.18, 0.18, 0.5], [0, 0.55, 0.6], c, 'tail');
+      break;
+    case 1: // canard
+      add('bec', [0.26, 0.08, 0.24], [0, 0.8, -0.72], 0xf0a020, 'head');
+      add('aileL', [0.08, 0.3, 0.5], [-0.34, 0.5, 0], c, 'wingL');
+      add('aileR', [0.08, 0.3, 0.5], [0.34, 0.5, 0], c, 'wingR');
+      break;
+    case 2: // lézard
+      add('queue', [0.15, 0.12, 0.8], [0, 0.35, 0.75], c, 'tail');
+      add('crete', [0.06, 0.12, 0.5], [0, 0.74, 0], r.spots);
+      break;
+    case 3: // singe
+      add('oreilleL', [0.1, 0.18, 0.18], [-0.3, 0.88, -0.4], 0xd8b080, 'head');
+      add('oreilleR', [0.1, 0.18, 0.18], [0.3, 0.88, -0.4], 0xd8b080, 'head');
+      add('visage', [0.32, 0.26, 0.04], [0, 0.8, -0.63], 0xd8b080, 'head');
+      add('queue', [0.08, 0.08, 0.7], [0, 0.6, 0.65], c, 'tail');
+      break;
+    case 4: // pingouin
+      add('plastron', [0.44, 0.36, 0.06], [0, 0.48, -0.39], 0xffffff);
+      add('bec', [0.16, 0.08, 0.16], [0, 0.8, -0.68], 0xf0a020, 'head');
+      add('aileL', [0.06, 0.32, 0.4], [-0.33, 0.5, 0], 0x203040, 'wingL');
+      add('aileR', [0.06, 0.32, 0.4], [0.33, 0.5, 0], 0x203040, 'wingR');
+      break;
+    case 5: // dragonnet
+      add('corneL', [0.08, 0.2, 0.08], [-0.15, 1.17, -0.32], 0xffe0a0, 'head');
+      add('corneR', [0.08, 0.2, 0.08], [0.15, 1.17, -0.32], 0xffe0a0, 'head');
+      add('aileL', [0.5, 0.06, 0.4], [-0.55, 0.7, 0.05], 0xff6020, 'wingL');
+      add('aileR', [0.5, 0.06, 0.4], [0.55, 0.7, 0.05], 0xff6020, 'wingR');
+      add('queue', [0.14, 0.14, 0.6], [0, 0.45, 0.65], c, 'tail');
+      break;
+    case 6: // axolotl
+      add('branchieL', [0.08, 0.28, 0.08], [-0.3, 0.98, -0.35], 0xff80b0, 'head');
+      add('branchieR', [0.08, 0.28, 0.08], [0.3, 0.98, -0.35], 0xff80b0, 'head');
+      add('nageoire', [0.06, 0.3, 0.5], [0, 0.5, 0.6], 0xff80b0, 'tail');
+      break;
+    case 7: // mini-dino
+      add('plaque1', [0.08, 0.2, 0.16], [0, 0.77, -0.15], r.spots);
+      add('plaque2', [0.08, 0.24, 0.16], [0, 0.79, 0.1], r.spots);
+      add('plaque3', [0.08, 0.18, 0.16], [0, 0.76, 0.33], r.spots);
+      add('queue', [0.2, 0.18, 0.6], [0, 0.42, 0.65], c, 'tail');
+      break;
+    case 8: // alien
+      add('antenneL', [0.05, 0.3, 0.05], [-0.15, 1.22, -0.4], 0x40ff80, 'head');
+      add('antenneR', [0.05, 0.3, 0.05], [0.15, 1.22, -0.4], 0x40ff80, 'head');
+      add('boutL', [0.1, 0.1, 0.1], [-0.15, 1.4, -0.4], r.spots, 'head');
+      add('boutR', [0.1, 0.1, 0.1], [0.15, 1.4, -0.4], r.spots, 'head');
+      add('oeil3', [0.1, 0.1, 0.04], [0, 1.0, -0.63], 0x40ff80, 'head');
+      break;
+  }
+  if (ri >= 3) add('collier', [0.52, 0.08, 0.47], [0, 0.66, -0.4], r.spots, 'head');
+  if (ri >= 5) add('couronne', [0.3, 0.1, 0.3], [0, 1.13, -0.4], r.spots, 'head');
+  if (ri >= 7) add('aureole', [0.5, 0.04, 0.5], [0, 1.4, -0.4], 0xfff080, 'head');
+  const n = eggIndex(zi, ri);
+  (MOBS as Record<string, MobDef>)[petKind(n)] = M(`${PET_SPECIES[zi]} ${r.name} ${z.name}`, false, 1000, 0, 0.7, 1.0, 0, 0, 0, [], parts, { egg: n, pet: true });
+}));
+
+// Gardiens des zones : ils dorment sur leurs nids et poursuivent les voleurs.
+const GUARDIAN_MODELS: { width: number; height: number; parts: MobPart[] }[] = [
+  { width: 1.4, height: 2.9, parts: [ // poule géante
+    { name: 'body', size: [1.2, 1.0, 1.4], offset: [0, 1.3, 0], color: 0xf4f4f4 },
+    { name: 'queue', size: [0.9, 0.6, 0.3], offset: [0, 1.75, 0.75], color: 0xe8e8e8 },
+    { name: 'head', size: [0.7, 0.8, 0.7], offset: [0, 2.2, -0.75], color: 0xf4f4f4, anim: 'head' },
+    { name: 'bec', size: [0.34, 0.2, 0.34], offset: [0, 2.15, -1.25], color: 0xf0a020, anim: 'head' },
+    { name: 'crete', size: [0.16, 0.32, 0.45], offset: [0, 2.75, -0.75], color: 0xe02020, anim: 'head' },
+    { name: 'barbillon', size: [0.16, 0.25, 0.14], offset: [0, 1.9, -1.15], color: 0xe02020, anim: 'head' },
+    { name: 'eyeL', size: [0.06, 0.14, 0.14], offset: [-0.36, 2.35, -0.9], color: 0x101010, anim: 'head' },
+    { name: 'eyeR', size: [0.06, 0.14, 0.14], offset: [0.36, 2.35, -0.9], color: 0x101010, anim: 'head' },
+    { name: 'aileL', size: [0.15, 0.7, 1.0], offset: [-0.68, 1.4, 0], color: 0xe8e8e8, anim: 'wingL' },
+    { name: 'aileR', size: [0.15, 0.7, 1.0], offset: [0.68, 1.4, 0], color: 0xe8e8e8, anim: 'wingR' },
+    { name: 'l1', size: [0.16, 0.8, 0.16], offset: [-0.3, 0.4, 0], color: 0xf0c020, anim: 'legFL' },
+    { name: 'l2', size: [0.16, 0.8, 0.16], offset: [0.3, 0.4, 0], color: 0xf0c020, anim: 'legFR' },
+  ] },
+  { width: 1.2, height: 2.8, parts: [ // cygne
+    { name: 'body', size: [1.1, 0.8, 1.6], offset: [0, 1.0, 0], color: 0xffffff },
+    { name: 'cou', size: [0.3, 1.2, 0.3], offset: [0, 1.9, -0.7], color: 0xffffff },
+    { name: 'head', size: [0.4, 0.35, 0.55], offset: [0, 2.6, -0.85], color: 0xffffff, anim: 'head' },
+    { name: 'bec', size: [0.18, 0.15, 0.35], offset: [0, 2.55, -1.25], color: 0xf07020, anim: 'head' },
+    { name: 'eyeL', size: [0.04, 0.08, 0.08], offset: [-0.21, 2.65, -0.95], color: 0x101010, anim: 'head' },
+    { name: 'eyeR', size: [0.04, 0.08, 0.08], offset: [0.21, 2.65, -0.95], color: 0x101010, anim: 'head' },
+    { name: 'aileL', size: [0.12, 0.6, 1.3], offset: [-0.6, 1.2, 0.1], color: 0xf0f0f0, anim: 'wingL' },
+    { name: 'aileR', size: [0.12, 0.6, 1.3], offset: [0.6, 1.2, 0.1], color: 0xf0f0f0, anim: 'wingR' },
+    { name: 'l1', size: [0.15, 0.6, 0.15], offset: [-0.3, 0.3, 0], color: 0x202020, anim: 'legFL' },
+    { name: 'l2', size: [0.15, 0.6, 0.15], offset: [0.3, 0.3, 0], color: 0x202020, anim: 'legFR' },
+  ] },
+  { width: 1.8, height: 2.3, parts: [ // scorpion
+    { name: 'body', size: [1.4, 0.6, 1.8], offset: [0, 0.7, 0], color: 0xc07030 },
+    { name: 'head', size: [1.0, 0.5, 0.6], offset: [0, 0.7, -1.15], color: 0xa05a20, anim: 'head' },
+    { name: 'eyeL', size: [0.12, 0.12, 0.04], offset: [-0.25, 0.85, -1.46], color: 0x101010, anim: 'head' },
+    { name: 'eyeR', size: [0.12, 0.12, 0.04], offset: [0.25, 0.85, -1.46], color: 0x101010, anim: 'head' },
+    { name: 'pinceL', size: [0.45, 0.35, 0.8], offset: [-0.85, 0.7, -1.7], color: 0xa05a20, anim: 'armL' },
+    { name: 'pinceR', size: [0.45, 0.35, 0.8], offset: [0.85, 0.7, -1.7], color: 0xa05a20, anim: 'armR' },
+    { name: 'q1', size: [0.38, 0.38, 0.6], offset: [0, 1.0, 1.1], color: 0xc07030 },
+    { name: 'q2', size: [0.35, 0.8, 0.35], offset: [0, 1.6, 1.35], color: 0xc07030 },
+    { name: 'q3', size: [0.32, 0.32, 0.6], offset: [0, 2.05, 1.0], color: 0xc07030 },
+    { name: 'dard', size: [0.2, 0.35, 0.2], offset: [0, 1.85, 0.62], color: 0x401010 },
+    { name: 'l1', size: [0.14, 0.6, 0.14], offset: [-0.8, 0.3, -0.4], color: 0x904a18, anim: 'legFL' },
+    { name: 'l2', size: [0.14, 0.6, 0.14], offset: [0.8, 0.3, -0.4], color: 0x904a18, anim: 'legFR' },
+    { name: 'l3', size: [0.14, 0.6, 0.14], offset: [-0.8, 0.3, 0.2], color: 0x904a18, anim: 'legFR' },
+    { name: 'l4', size: [0.14, 0.6, 0.14], offset: [0.8, 0.3, 0.2], color: 0x904a18, anim: 'legFL' },
+    { name: 'l5', size: [0.14, 0.6, 0.14], offset: [-0.8, 0.3, 0.7], color: 0x904a18, anim: 'legBL' },
+    { name: 'l6', size: [0.14, 0.6, 0.14], offset: [0.8, 0.3, 0.7], color: 0x904a18, anim: 'legBR' },
+  ] },
+  { width: 1.6, height: 3.2, parts: [ // gorille
+    { name: 'body', size: [1.4, 1.3, 1.0], offset: [0, 1.75, 0], color: 0x2a2a2a },
+    { name: 'torse', size: [1.0, 0.8, 0.1], offset: [0, 1.65, -0.53], color: 0x555555 },
+    { name: 'head', size: [0.8, 0.8, 0.8], offset: [0, 2.8, -0.3], color: 0x2a2a2a, anim: 'head' },
+    { name: 'visage', size: [0.6, 0.45, 0.1], offset: [0, 2.7, -0.73], color: 0x606060, anim: 'head' },
+    { name: 'eyeL', size: [0.12, 0.08, 0.04], offset: [-0.15, 2.85, -0.79], color: 0xffffff, anim: 'head' },
+    { name: 'eyeR', size: [0.12, 0.08, 0.04], offset: [0.15, 2.85, -0.79], color: 0xffffff, anim: 'head' },
+    { name: 'brasL', size: [0.45, 1.6, 0.45], offset: [-0.95, 1.45, -0.1], color: 0x2a2a2a, anim: 'armL' },
+    { name: 'brasR', size: [0.45, 1.6, 0.45], offset: [0.95, 1.45, -0.1], color: 0x2a2a2a, anim: 'armR' },
+    { name: 'l1', size: [0.5, 1.1, 0.5], offset: [-0.4, 0.55, 0.1], color: 0x222222, anim: 'legFL' },
+    { name: 'l2', size: [0.5, 1.1, 0.5], offset: [0.4, 0.55, 0.1], color: 0x222222, anim: 'legFR' },
+  ] },
+  { width: 1.6, height: 3.4, parts: [ // yéti
+    { name: 'body', size: [1.4, 1.4, 1.0], offset: [0, 1.8, 0], color: 0xf0f4ff },
+    { name: 'head', size: [0.9, 0.85, 0.85], offset: [0, 2.95, -0.25], color: 0xf0f4ff, anim: 'head' },
+    { name: 'visage', size: [0.6, 0.5, 0.1], offset: [0, 2.85, -0.71], color: 0x80b0e0, anim: 'head' },
+    { name: 'eyeL', size: [0.12, 0.1, 0.04], offset: [-0.15, 3.0, -0.77], color: 0x101040, anim: 'head' },
+    { name: 'eyeR', size: [0.12, 0.1, 0.04], offset: [0.15, 3.0, -0.77], color: 0x101040, anim: 'head' },
+    { name: 'corneL', size: [0.14, 0.4, 0.14], offset: [-0.45, 3.5, -0.25], color: 0xd0c0a0, anim: 'head' },
+    { name: 'corneR', size: [0.14, 0.4, 0.14], offset: [0.45, 3.5, -0.25], color: 0xd0c0a0, anim: 'head' },
+    { name: 'brasL', size: [0.5, 1.6, 0.5], offset: [-1.0, 1.5, -0.1], color: 0xe8eef8, anim: 'armL' },
+    { name: 'brasR', size: [0.5, 1.6, 0.5], offset: [1.0, 1.5, -0.1], color: 0xe8eef8, anim: 'armR' },
+    { name: 'l1', size: [0.55, 1.1, 0.55], offset: [-0.4, 0.55, 0.1], color: 0xe0e8f4, anim: 'legFL' },
+    { name: 'l2', size: [0.55, 1.1, 0.55], offset: [0.4, 0.55, 0.1], color: 0xe0e8f4, anim: 'legFR' },
+  ] },
+  { width: 1.6, height: 2.6, parts: [ // Cerbère, trois têtes
+    { name: 'body', size: [1.1, 1.0, 2.0], offset: [0, 1.4, 0], color: 0x1a1a1a },
+    { name: 'tete1', size: [0.55, 0.55, 0.7], offset: [-0.6, 2.1, -1.2], color: 0x222222, anim: 'head' },
+    { name: 'tete2', size: [0.6, 0.6, 0.75], offset: [0, 2.3, -1.25], color: 0x222222, anim: 'head' },
+    { name: 'tete3', size: [0.55, 0.55, 0.7], offset: [0.6, 2.1, -1.2], color: 0x222222, anim: 'head' },
+    { name: 'oeil1', size: [0.3, 0.08, 0.04], offset: [-0.6, 2.2, -1.56], color: 0xff3010, anim: 'head' },
+    { name: 'oeil2', size: [0.34, 0.08, 0.04], offset: [0, 2.42, -1.63], color: 0xff3010, anim: 'head' },
+    { name: 'oeil3', size: [0.3, 0.08, 0.04], offset: [0.6, 2.2, -1.56], color: 0xff3010, anim: 'head' },
+    { name: 'collier', size: [1.5, 0.15, 0.3], offset: [0, 1.85, -0.9], color: 0xff7010 },
+    { name: 'queue', size: [0.2, 0.2, 0.9], offset: [0, 1.7, 1.4], color: 0x1a1a1a, anim: 'tail' },
+    { name: 'l1', size: [0.3, 0.9, 0.3], offset: [-0.35, 0.45, -0.7], color: 0x1a1a1a, anim: 'legFL' },
+    { name: 'l2', size: [0.3, 0.9, 0.3], offset: [0.35, 0.45, -0.7], color: 0x1a1a1a, anim: 'legFR' },
+    { name: 'l3', size: [0.3, 0.9, 0.3], offset: [-0.35, 0.45, 0.7], color: 0x1a1a1a, anim: 'legBL' },
+    { name: 'l4', size: [0.3, 0.9, 0.3], offset: [0.35, 0.45, 0.7], color: 0x1a1a1a, anim: 'legBR' },
+  ] },
+  { width: 2.4, height: 1.9, parts: [ // crabe géant
+    { name: 'body', size: [2.0, 0.8, 1.4], offset: [0, 1.0, 0], color: 0xd03020 },
+    { name: 'tigeL', size: [0.1, 0.5, 0.1], offset: [-0.35, 1.6, -0.55], color: 0xd03020 },
+    { name: 'tigeR', size: [0.1, 0.5, 0.1], offset: [0.35, 1.6, -0.55], color: 0xd03020 },
+    { name: 'eyeL', size: [0.2, 0.2, 0.2], offset: [-0.35, 1.9, -0.55], color: 0x101010, anim: 'head' },
+    { name: 'eyeR', size: [0.2, 0.2, 0.2], offset: [0.35, 1.9, -0.55], color: 0x101010, anim: 'head' },
+    { name: 'pinceL', size: [0.6, 0.5, 0.8], offset: [-1.3, 1.1, -1.0], color: 0xe04030, anim: 'armL' },
+    { name: 'pinceR', size: [0.6, 0.5, 0.8], offset: [1.3, 1.1, -1.0], color: 0xe04030, anim: 'armR' },
+    { name: 'l1', size: [0.15, 0.8, 0.15], offset: [-1.05, 0.4, -0.3], color: 0xb02818, anim: 'legFL' },
+    { name: 'l2', size: [0.15, 0.8, 0.15], offset: [1.05, 0.4, -0.3], color: 0xb02818, anim: 'legFR' },
+    { name: 'l3', size: [0.15, 0.8, 0.15], offset: [-1.05, 0.4, 0.15], color: 0xb02818, anim: 'legFR' },
+    { name: 'l4', size: [0.15, 0.8, 0.15], offset: [1.05, 0.4, 0.15], color: 0xb02818, anim: 'legFL' },
+    { name: 'l5', size: [0.15, 0.8, 0.15], offset: [-1.05, 0.4, 0.55], color: 0xb02818, anim: 'legBL' },
+    { name: 'l6', size: [0.15, 0.8, 0.15], offset: [1.05, 0.4, 0.55], color: 0xb02818, anim: 'legBR' },
+  ] },
+  { width: 1.8, height: 3.6, parts: [ // T-Rex
+    { name: 'body', size: [1.2, 1.4, 2.2], offset: [0, 2.1, 0], color: 0x5a7a3a },
+    { name: 'ventre', size: [1.0, 0.6, 1.6], offset: [0, 1.6, -0.1], color: 0xa0b070 },
+    { name: 'head', size: [1.0, 1.0, 1.4], offset: [0, 3.1, -1.6], color: 0x5a7a3a, anim: 'head' },
+    { name: 'dents', size: [0.9, 0.12, 1.0], offset: [0, 2.55, -1.75], color: 0xffffff, anim: 'head' },
+    { name: 'eyeL', size: [0.04, 0.14, 0.14], offset: [-0.51, 3.3, -1.6], color: 0xf0d020, anim: 'head' },
+    { name: 'eyeR', size: [0.04, 0.14, 0.14], offset: [0.51, 3.3, -1.6], color: 0xf0d020, anim: 'head' },
+    { name: 'brasL', size: [0.15, 0.4, 0.15], offset: [-0.5, 2.0, -1.0], color: 0x5a7a3a, anim: 'armL' },
+    { name: 'brasR', size: [0.15, 0.4, 0.15], offset: [0.5, 2.0, -1.0], color: 0x5a7a3a, anim: 'armR' },
+    { name: 'q1', size: [0.6, 0.6, 1.4], offset: [0, 2.2, 1.7], color: 0x5a7a3a, anim: 'tail' },
+    { name: 'q2', size: [0.4, 0.4, 1.2], offset: [0, 2.1, 2.9], color: 0x5a7a3a, anim: 'tail' },
+    { name: 'l1', size: [0.5, 1.4, 0.6], offset: [-0.45, 0.7, 0.2], color: 0x4a6a2a, anim: 'legFL' },
+    { name: 'l2', size: [0.5, 1.4, 0.6], offset: [0.45, 0.7, 0.2], color: 0x4a6a2a, anim: 'legFR' },
+  ] },
+  { width: 1.0, height: 3.3, parts: [ // extraterrestre
+    { name: 'body', size: [0.7, 1.2, 0.5], offset: [0, 1.7, 0], color: 0x90c0a0 },
+    { name: 'head', size: [1.0, 0.9, 0.9], offset: [0, 2.8, 0], color: 0x90c0a0, anim: 'head' },
+    { name: 'eyeL', size: [0.3, 0.2, 0.04], offset: [-0.22, 2.85, -0.46], color: 0x050510, anim: 'head' },
+    { name: 'eyeR', size: [0.3, 0.2, 0.04], offset: [0.22, 2.85, -0.46], color: 0x050510, anim: 'head' },
+    { name: 'antenneL', size: [0.06, 0.4, 0.06], offset: [-0.3, 3.45, 0], color: 0x90c0a0, anim: 'head' },
+    { name: 'antenneR', size: [0.06, 0.4, 0.06], offset: [0.3, 3.45, 0], color: 0x90c0a0, anim: 'head' },
+    { name: 'boutL', size: [0.14, 0.14, 0.14], offset: [-0.3, 3.7, 0], color: 0x40ff80, anim: 'head' },
+    { name: 'boutR', size: [0.14, 0.14, 0.14], offset: [0.3, 3.7, 0], color: 0x40ff80, anim: 'head' },
+    { name: 'brasL', size: [0.2, 1.2, 0.2], offset: [-0.48, 1.6, 0], color: 0x80b090, anim: 'armL' },
+    { name: 'brasR', size: [0.2, 1.2, 0.2], offset: [0.48, 1.6, 0], color: 0x80b090, anim: 'armR' },
+    { name: 'l1', size: [0.25, 1.1, 0.25], offset: [-0.2, 0.55, 0], color: 0x80b090, anim: 'legFL' },
+    { name: 'l2', size: [0.25, 1.1, 0.25], offset: [0.2, 0.55, 0], color: 0x80b090, anim: 'legFR' },
+  ] },
+];
+ZONES.forEach((z, zi) => {
+  const g = GUARDIAN_MODELS[zi];
+  const name = z.guardianName.replace(/^(le |la |l’)/, '');
+  (MOBS as Record<string, MobDef>)[z.guardian] = M(name.charAt(0).toUpperCase() + name.slice(1), false, 1000, 0, g.width, g.height, 0, 0, 0, [], g.parts, { guardian: zi });
+});
+
 // --- Modèle de vol ---------------------------------------------------------
 // Volontairement « arcade » : on vole là où l'on regarde, et la seule chose à
 // surveiller est la vitesse. Un modèle réaliste demanderait un manche, des
@@ -939,14 +1163,22 @@ export class Mob {
   goneSent = false;
   /** Figée par le souffle de glace : secondes restantes. */
   frozen = 0;
-  /** Œuf : 0 sur le tapis, 1 porté, 2 sur un socle. */
+  /**
+   * Œuf : 0 dans son nid, 1 porté, 2 en incubation dans une base, 3 familier
+   * éclos, 4 tombé par terre (coup de batte).
+   */
   eggState = 0;
-  /** Base du socle (ou base d'origine d'un œuf volé), et numéro du socle. */
+  /** Base de l'emplacement (-1 hors base). */
   eggBase = -1;
+  /** Emplacement dans la base ; hors base, numéro du nid d'origine. */
   eggSlot = -1;
-  /** Croissance sur le socle, de 0 à 1. */
+  /** Incubation, de 0 à 1. */
   growth = 0;
-  giant = false;
+  /** Taille (0 petit, 1 moyen, 2 gros) et mutation (0 normal, 1 doré, 2 cristal). */
+  size = 0;
+  mutation = 0;
+  /** Gardien : vitesse du moment, pour animer la course. */
+  guardSpeed = 0;
   /** Joueur qui porte l'œuf. */
   carrier = 0;
   /** Animal de compagnie apprivoisé : il suit son maître. */
@@ -1005,6 +1237,11 @@ export class Mob {
     // Un œuf ne pense pas : le jeu le déplace (tapis, porteur, socle).
     if (this.def.egg !== undefined) {
       this.placeEgg(world, dayFactor);
+      return;
+    }
+    // Un gardien obéit au mode de jeu, qui le déplace.
+    if (this.def.guardian !== undefined) {
+      this.placeGuardian(dt, world, dayFactor);
       return;
     }
     if (this.def.aircraft && this.ridden) {
@@ -1494,18 +1731,45 @@ export class Mob {
     }
   }
 
-  /** Œuf : taille selon la croissance (et géant), rotation lente, lumière. */
+  /** Œuf ou familier : taille, rotation, lumière, éclat de la rareté. */
   private placeEgg(world: World, dayFactor: number): void {
-    const size = (this.giant ? 1.6 : 1) * (0.8 + this.growth * 0.7);
+    const sz = SIZES[this.size]?.scale ?? 1;
+    // Un œuf en incubation gonfle doucement jusqu'à l'éclosion.
+    const scale = this.def.pet ? sz * 1.1 : sz * (this.eggState === 2 ? 0.9 + this.growth * 0.25 : 0.9);
     this.group.position.copy(this.position);
-    this.group.scale.setScalar(size);
-    this.group.rotation.set(0, this.age * (this.eggState === 2 ? 0.6 : 0), 0);
+    this.group.scale.setScalar(scale);
+    if (this.def.pet) {
+      // Le familier regarde l'entrée de la base et remue la tête.
+      this.group.rotation.set(0, this.yaw + Math.PI, 0);
+      this.animate(0);
+    } else {
+      // Un œuf près d'éclore tremble.
+      const shake = this.eggState === 2 && this.growth > 0.85 ? Math.sin(this.age * 30) * 0.12 : 0;
+      this.group.rotation.set(0, this.age * (this.eggState === 2 ? 0.6 : 0), shake);
+    }
     const l = world.getLight(Math.floor(this.position.x), Math.floor(this.position.y + 1), Math.floor(this.position.z));
     voxelLightColor(l >> 4, l & 15, dayFactor, lightColor);
     (this.material.uniforms.uLight.value as Color).copy(lightColor);
-    // Les œufs légendaires et au-delà scintillent.
-    const glow = RARITIES[(this.def.egg ?? 0) % RARITIES.length].glow;
+    // Les raretés légendaires et au-delà scintillent de leur couleur ; une
+    // mutation brille d'or ou de cristal.
+    const r = RARITIES[(this.def.egg ?? 0) % RARITIES.length];
+    const mut = MUTATIONS[this.mutation] ?? MUTATIONS[0];
+    const glow = Math.max(r.glow, mut.glow);
+    const color = this.mutation === 1 ? 0xffc820 : this.mutation === 2 ? 0x80f0ff : r.spots;
+    (this.material.uniforms.uFlashColor.value as Color).setHex(color);
     this.material.uniforms.uFlash.value = glow > 0 ? glow + Math.sin(this.age * 4) * 0.12 : 0;
+  }
+
+  /** Gardien : posé où le jeu l'a mis, il s'anime selon sa vitesse. */
+  private placeGuardian(dt: number, world: World, dayFactor: number): void {
+    this.walkPhase += dt * this.guardSpeed * 1.4;
+    this.group.position.copy(this.position);
+    this.group.rotation.set(0, this.yaw + Math.PI, 0);
+    this.animate(this.guardSpeed);
+    const l = world.getLight(Math.floor(this.position.x), Math.floor(this.position.y + 1), Math.floor(this.position.z));
+    voxelLightColor(l >> 4, l & 15, dayFactor, lightColor);
+    (this.material.uniforms.uLight.value as Color).copy(lightColor);
+    this.material.uniforms.uFlash.value = 0;
   }
 
   /** Cap et assiette actuels (pour asseoir pilote et passagers). */
@@ -1702,13 +1966,13 @@ export class Mob {
       x: r2(this.position.x), y: r2(this.position.y), z: r2(this.position.z),
       yw: r2(this.yaw), h: Math.round(this.health * 10) / 10, f,
     };
-    if (this.def.machine) s.a = r2(this.airspeed);
+    if (this.def.machine || this.def.guardian !== undefined) s.a = r2(this.airspeed);
     if (this.def.vehicle?.cannon) s.ty = r2(this.turretYaw);
     if (this.def.aircraft) { s.p = r2(this.pitch); s.r = r2(this.roll); }
     if (this.leashPost) s.lp = [this.leashPost.x, this.leashPost.y, this.leashPost.z];
     if (this.def.egg !== undefined) {
       s.es = this.eggState; s.eb = this.eggBase; s.ep = this.eggSlot; s.eg = Math.round(this.growth * 1000) / 1000; s.ec = this.carrier;
-      s.f = (s.f ?? 0) | (this.giant ? 128 : 0);
+      s.em = this.size + this.mutation * 3;
     }
     return s;
   }
@@ -1730,7 +1994,8 @@ export class Mob {
     this.tamed = (f & 32) !== 0;
     this.sitting = (f & 64) !== 0;
     if (this.def.egg !== undefined) {
-      this.giant = (f & 128) !== 0;
+      this.size = (s.em ?? 0) % 3;
+      this.mutation = Math.floor((s.em ?? 0) / 3) % 3;
       this.eggState = s.es ?? 0;
       this.eggBase = s.eb ?? -1;
       this.eggSlot = s.ep ?? -1;
@@ -1758,6 +2023,7 @@ export class Mob {
     if (this.def.egg !== undefined) {
       if (this.position.distanceToSquared(this.target) > 400) this.position.copy(this.target);
       else this.position.lerp(this.target, Math.min(1, 12 * dt));
+      this.yaw = this.targetYaw;
       this.placeEgg(world, dayFactor);
       return;
     }

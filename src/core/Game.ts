@@ -69,7 +69,7 @@ import { Hud, type TouchHandlers } from '../ui/Hud';
 import { Screens, type FurnaceState, type MultiInfo } from '../ui/Screens';
 import { buildIcons } from '../ui/icons';
 import { mulberry32 } from '../world/noise';
-import { EggGame, eggName, fmt } from '../eggs/EggGame';
+import { EggGame, fmt } from '../eggs/EggGame';
 import { MULTI_URL, NetSession, inviteLink, newRoomCode, parseRoomCode, type Edit, type HelloOptions, type Slot, type Snap, type Welcome } from '../net/Multiplayer';
 
 /** Avatar d'un autre joueur de la partie. */
@@ -821,7 +821,7 @@ export class Game {
     this.inventory.main.deserialize(s.main);
     this.inventory.armor.deserialize(s.armor);
     if (s.spawn) this.spawnPoint.set(s.spawn[0], s.spawn[1], s.spawn[2]);
-    if (this.eggs) this.eggs.coins = s.coins ?? 0;
+    if (this.eggs) this.eggs.loadProfile(s.eggs, s.coins);
   }
 
   private giveStarterKit(): void {
@@ -3023,7 +3023,7 @@ export class Game {
         else if (c.action === 'leash') { m.leashed = true; m.leashPost = null; this.hud.toast('Au bout de la laisse.'); }
         else if (c.action === 'tame') this.tryTame(m);
         else if (c.action === 'sit') this.toggleSit(m);
-        else if (c.action.startsWith('egg-')) this.eggs?.onOwned(m, c.action);
+        else if (c.action.startsWith('egg-') || c.action.startsWith('pet-')) this.eggs?.onOwned(m, c.action);
       }
     }
   }
@@ -3357,16 +3357,34 @@ export class Game {
     return {
       get mobs() { return game.mobs; },
       get playerPos() { return game.player.position; },
+      get playerVel() { return game.player.velocity; },
+      get playerDead() { return game.player.dead; },
       get sneaking() { return game.input.state.sneak; },
+      get creative() { return game.player.mode === 1; },
       get meId() { return game.netActive ? game.myNetId : 1; },
       get meName() { return game.netHello?.name ?? game.save?.meta.mpName ?? 'Moi'; },
       get online() { return game.netActive; },
       isSpawner: () => !this.netActive || ![...this.remotes.entries()].some(([id, r]) => r.seen && r.dimension === 'overworld' && id < this.myNetId),
       playerPresent: (id) => (this.netActive ? id === this.myNetId || this.remotes.has(id) : id === 1),
+      playerPosOf: (id) => {
+        if (id === (this.netActive ? this.myNetId : 1)) return this.player.position;
+        const r = this.remotes.get(id);
+        return r && r.dimension === 'overworld' ? r.target : null;
+      },
+      groundKey: () => {
+        const p = this.player.position;
+        return blockDef(this.world.getBlock(Math.floor(p.x), Math.floor(p.y - 0.2), Math.floor(p.z))).key;
+      },
+      movePlayer: (x, z) => { this.player.position.x = x; this.player.position.z = z; },
       addMob: (kind, x, y, z) => this.addMob(kind, x, y, z),
       claim: (m, action) => { if (!this.pendingClaim || this.pendingClaim.uid !== m.uid) this.claimMob(m, action); },
       toast: (text, kind, ms) => this.hud.toast(text, kind ?? 'info', ms ?? 3200),
-      sound: (kind) => { if (kind === 'coin') this.audio.craft(); else if (kind === 'alarm') this.audio.horn(); else this.audio.click(); },
+      sound: (kind) => {
+        if (kind === 'coin') this.audio.craft();
+        else if (kind === 'alarm') this.audio.horn();
+        else if (kind === 'hit') this.audio.mobHurt('chicken');
+        else this.audio.click();
+      },
       sendBase: (i, op) => this.net?.base(i, op),
       sendAdmin: (until) => this.net?.admin(until),
     };
@@ -3380,18 +3398,16 @@ export class Game {
     if (this.eggHudTimer > 0) return;
     this.eggHudTimer = 0.25;
     let text = e.hudText();
-    // L'œuf qu'on vise : son nom, son prix ou son revenu.
-    const aimed = this.pickMob(this.player.eyePosition.clone(), this.player.forward.clone().normalize(), 10);
-    if (aimed?.def.egg !== undefined) {
-      const what = aimed.eggState === 0 ? `prix ${fmt(e.price(aimed))}` : aimed.eggState === 2 ? `+${fmt(e.incomeOf(aimed))}/s` : 'emporté';
-      text += `\n🥚 ${eggName(aimed)} · ${what}`;
-    }
+    // Ce qu'on vise : œuf, familier ou gardien.
+    const aimed = this.pickMob(this.player.eyePosition.clone(), this.player.forward.clone().normalize(), 12);
+    const what = aimed ? e.describe(aimed) : '';
+    if (what) text += `\n${what}`;
     this.hud.setEggs(this.dimension === 'overworld' ? text : null, e.adminActive);
   }
 
-  /** ×2 vitesse pendant l'Admin Abuse du mode « Vole un œuf ». */
+  /** Mode « Vole un œuf » : la vitesse entraînée, ralentie par l'œuf porté. */
   private adminSpeedMul(): number {
-    return this.eggs?.adminActive ? 2 : 1;
+    return this.eggs ? this.eggs.moveMul() : 1;
   }
 
   // --- Pouvoirs de l'armure ultime -------------------------------------------------
@@ -4365,7 +4381,7 @@ export class Game {
 
   /** Blessure infligée à distance (balle, choc de véhicule) : recul depuis `from`. */
   private damageMob(m: Mob, damage: number, from: Vector3, knock: number): void {
-    if (m.def.egg !== undefined) return; // les œufs sont incassables
+    if (m.def.egg !== undefined || m.def.guardian !== undefined) return; // œufs et gardiens sont intouchables
     if (m.puppet && this.net) {
       const dx = m.position.x - from.x, dz = m.position.z - from.z;
       const len = Math.hypot(dx, dz) || 1;
@@ -4394,7 +4410,9 @@ export class Game {
 
   private hitMob(m: Mob): void {
     const held = this.inventory.selectedStack;
-    if (m.def.egg !== undefined) return; // on ne casse pas un œuf, on le vole
+    // On ne casse pas un œuf : on fait tomber celui d'un porteur.
+    if (m.def.egg !== undefined) { this.eggs?.hit(m); return; }
+    if (m.def.guardian !== undefined) { this.hud.toast('Un gardien ne craint pas les coups : fuis !', 'warn', 2000); return; }
 
     // Créature d'un autre joueur : le coup lui est transmis, il l'applique.
     if (m.puppet && this.net) {
@@ -4612,7 +4630,7 @@ export class Game {
       const near = this.nearestPlayer(m.position);
       // Un engin et une bête attachée appartiennent au joueur : ils ne
       // s'évaporent pas parce qu'il s'est éloigné. Le reste, si.
-      const permanent = m.def.machine === true || m.leashed || m.leashPost !== null || m.tamed || m.def.egg !== undefined;
+      const permanent = m.def.machine === true || m.leashed || m.leashPost !== null || m.tamed || m.def.egg !== undefined || m.def.guardian !== undefined;
       if (m.dead || (near.dist > 110 && !m.def.orbit && !permanent)) {
         // Morte autrement que sous les coups du joueur — noyée, brûlée, tombée
         // dans le vide — la bête laisse quand même son butin.
@@ -4916,7 +4934,7 @@ export class Game {
         post: m.leashPost ? [m.leashPost.x, m.leashPost.y, m.leashPost.z] : undefined,
         tamed: m.tamed || undefined,
         sitting: m.sitting || undefined,
-        egg: m.def.egg !== undefined ? [m.eggState, m.eggBase, m.eggSlot, +m.growth.toFixed(3), m.giant] : undefined,
+        egg: m.def.egg !== undefined ? [m.eggState, m.eggBase, m.eggSlot, +m.growth.toFixed(3), m.size, m.mutation] : undefined,
       });
     }
     return out;
@@ -4935,9 +4953,13 @@ export class Game {
       if (e.tamed) m.tamed = true;
       if (e.sitting) m.sitting = true;
       if (e.egg) {
-        [m.eggState, m.eggBase, m.eggSlot, m.growth, m.giant] = e.egg;
-        // Un œuf qu'on portait en quittant : on le porte toujours.
-        if (m.eggState === 1) m.carrier = 1;
+        const [state, base, slot, growth, size, mutation] = e.egg;
+        m.eggState = state; m.eggBase = base; m.eggSlot = slot; m.growth = growth;
+        // Anciennes sauvegardes : « géant » était un booléen.
+        m.size = typeof size === 'number' ? Math.min(2, Math.max(0, size)) : size ? 2 : 0;
+        m.mutation = Math.min(2, Math.max(0, mutation ?? 0));
+        // Un œuf porté ou tombé en quittant retourne dans son nid.
+        if (m.eggState === 1 || m.eggState === 4) { m.eggState = 0; m.eggBase = -1; m.carrier = 0; }
       }
     }
   }
@@ -5370,6 +5392,7 @@ export class Game {
       main: this.inventory.main.serialize(), armor: this.inventory.armor.serialize(),
       spawn: [this.spawnPoint.x, this.spawnPoint.y, this.spawnPoint.z],
       coins: this.eggs ? Math.floor(this.eggs.coins) : undefined,
+      eggs: this.eggs ? this.eggs.profile() : undefined,
     };
     this.save.meta.dimension = this.dimension;
     this.save.meta.returnPos = this.returnPos

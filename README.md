@@ -125,26 +125,44 @@ WebGL 2 est requis (tableau de textures, shaders GLSL 3).
 
 ### Mode « Vole un œuf »
 
-Un type de monde à choisir à la création, inspiré d'un jeu Roblox :
-- **Le tapis roulant** traverse neuf zones décorées — forêt, lac, désert,
-  jungle, neige, volcan, donjon océan, préhistorique, cosmique. Chaque zone a
-  **ses neuf œufs**, du plus courant au plus rare : commun, peu commun, rare,
-  épique, légendaire, mythique, secret, éternel, divin. La couleur de la
-  coquille dit la zone, celle des taches la rareté ; dès légendaire, l'œuf
-  brille. Plus la zone est loin du départ, plus ses œufs valent cher, et
-  certains sortent **géants**.
-- **Attraper** : clic droit sur un œuf qui passe (contre des pièces). On le
-  porte au-dessus de la tête ; dans son enclos, il se pose tout seul sur un
-  socle libre.
-- **Gagner** : sur son socle, l'œuf grandit (trois minutes) et rapporte des
-  pièces chaque seconde. Accroupi + clic droit pour le vendre. Un œuf posé dans
-  l'enclos d'un joueur ne se prend plus.
+Un type de monde à choisir à la création, sur le modèle du jeu Roblox
+« Steal an Egg » : explorer, prendre, fuir, faire éclore, gagner, s'améliorer.
+- **Les zones** : au nord des bases, un long couloir traverse neuf zones —
+  forêt, lac, désert, jungle, neige, volcan, donjon océan, préhistorique,
+  cosmique. Une **porte dorée** ouvre chaque zone : il faut assez de
+  **vitesse** pour la passer (forêt 0, lac 30, désert 100… cosmique 16 000).
+- **Les nids** : chaque zone a cinq nids et **ses neuf œufs** : commun, peu
+  commun, rare, épique, légendaire, mythique, secret, éternel, divin. Plus la
+  zone est loin, plus les œufs rares sortent souvent et plus ils valent. Un œuf
+  peut aussi être **moyen ou gros**, **doré** ou **cristal** (rapporte plus).
+  Un nid vidé se remplit au bout de 15 à 35 secondes.
+- **Prendre et fuir** : clic droit sur un œuf, un seul à la fois, s'il reste
+  une place dans sa base. Le **gardien** de la zone (poule géante, cygne,
+  scorpion, gorille, yéti, Cerbère, crabe géant, T-Rex, extraterrestre) se
+  lance à la poursuite du voleur : s'il le touche, l'œuf retourne au nid. Il
+  abandonne au bout de 18 secondes ou quand on entre dans une base. Porter un
+  œuf ralentit, et au bout de 90 secondes il rentre au nid.
+- **Le coup de batte** : clic gauche sur l'œuf qu'un autre joueur porte (une
+  fois toutes les 8 secondes) : il tombe par terre, et le premier qui le
+  ramasse l'emporte. Pas de coup dans les bases.
+- **Éclore et gagner** : dans sa base, l'œuf se pose tout seul sur un
+  emplacement libre et éclot (de 12 secondes pour un commun à 20 minutes pour
+  un divin) en un **familier** — renard, canard, lézard, singe, pingouin,
+  dragonnet, axolotl, mini-dino ou alien selon la zone — qui rapporte des
+  pièces chaque seconde. Les œufs et familiers d'une base sont intouchables.
+  Accroupi + clic droit sur un familier pour le vendre. Le bandeau compte les
+  espèces découvertes (81 en tout).
+- **S'améliorer** : courir sur le **tapis roulant** de sa base fait monter la
+  vitesse ; accroupi + clic droit sur le tapis pour l'améliorer (neuf
+  niveaux). Accroupi + clic droit sur le **totem** pour agrandir la base (4, 6
+  puis 8 emplacements). Plus de vitesse : on court plus vite et on ouvre de
+  nouvelles zones.
 - **Admin Abuse** : tous les **dimanches de 16 h à 18 h** (heure de l'appareil),
   ou quand l'administrateur — l'hôte de la partie — tape `/adminabuse
   [minutes]` : ×2 chance (œufs rares), ×2 vitesse, ×2 argent, ×2 gros œuf,
-  ×2 croissance, et le **tapis administratif**, qui ne porte que du
-  légendaire et au-delà. `/adminabuse off` l'arrête, `/pieces <n>` donne des
-  pièces (administrateur seulement).
+  ×2 croissance, et le **tapis roulant administratif** de la place du départ,
+  qui fait gagner la vitesse à toute allure. `/adminabuse off` l'arrête,
+  `/pieces <n>` donne des pièces (administrateur seulement).
 
 ### Armure ultime arc-en-ciel
 
